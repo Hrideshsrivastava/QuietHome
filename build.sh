@@ -14,6 +14,7 @@ fi
 "$b/d8" --min-api 34 --lib "$a" --output "$out" "$out"/classes/app/quiethome/launcher/*.class
 zip -jq "$out/app.apk" "$out/classes.dex"
 "$b/zipalign" -f 4 "$out/app.apk" "$out/aligned.apk"
+if [[ ${UNSIGNED_ONLY:-} == 1 ]]; then cp "$out/aligned.apk" QuietHome-unsigned.apk; exit 0; fi
 args=()
 if [[ -n "${STORE_PASS:-}" ]]; then args=(--ks-pass env:STORE_PASS); fi
 "$b/apksigner" sign "${args[@]}" --ks "$KEYSTORE" --out QuietHome.apk "$out/aligned.apk"

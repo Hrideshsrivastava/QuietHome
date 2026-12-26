@@ -25,17 +25,33 @@ jobs:
           javac -d "$RUNNER_TEMP/tests" Schedule.java ScheduleTest.java
           java -cp "$RUNNER_TEMP/tests" app.quiethome.launcher.ScheduleTest
       - name: Build and verify signed release
+        id: build
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
           STORE_PASS: ${{ secrets.STORE_PASS }}
         run: |
+          if [[ -z "$SIGNING_KEY" || -z "$STORE_PASS" ]]; then
+            echo "::warning::Signing secrets unavailable. Manual signing required."
+            UNSIGNED_ONLY=1 bash build.sh
+            echo "manual=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           umask 077
           export KEYSTORE="$RUNNER_TEMP/signing.p12"
           trap 'rm -f "$KEYSTORE"' EXIT
           printf '%s' "${SIGNING_KEY:?Missing signing key}" | base64 -d > "$KEYSTORE"
           bash build.sh
           bash verify.sh
+      - name: Export for offline signing
+        if: steps.build.outputs.manual == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: offline-signing
+          path: QuietHome-unsigned.apk
+          if-no-files-found: error
+          retention-days: 3
       - name: Publish signed APK, checksum and version
+        if: steps.build.outputs.manual != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash publish.sh
