@@ -14,7 +14,47 @@ import javax.net.ssl.HttpsURLConnection;
 
 public class Updates extends JobService {
   static final String BASE = "https://github.com/Hrideshsrivastava/QuietHome";
-  static final int JOB = 72;
+  static final int JOB = 72, DAILY = 73;
+  static final String OPEN = "app.quiethome.launcher.UPDATES";
+
+  static void daily(Context c) {
+    if (!enabled(c)
+        || !c.getPackageManager().canRequestPackageInstalls()
+        || c.getSystemService(KeyguardManager.class).isKeyguardLocked()) return;
+    String today = java.time.LocalDate.now().toString();
+    if (today.equals(prefs(c).getString("dailyCheck", ""))) return;
+    JobScheduler js = c.getSystemService(JobScheduler.class);
+    JobInfo job =
+        new JobInfo.Builder(DAILY, new ComponentName(c, Updates.class))
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
+            .setRequiresBatteryNotLow(true)
+            .build();
+    if (js.schedule(job) == JobScheduler.RESULT_SUCCESS)
+      prefs(c).edit().putString("dailyCheck", today).apply();
+  }
+
+  static void notifyUpdate(Context c) {
+    NotificationManager nm = c.getSystemService(NotificationManager.class);
+    if (!nm.areNotificationsEnabled()) return;
+    nm.createNotificationChannel(
+        new NotificationChannel("updates", "App updates", NotificationManager.IMPORTANCE_DEFAULT));
+    PendingIntent open =
+        PendingIntent.getActivity(
+            c, JOB, new Intent(c, Home.class).setAction(OPEN), PendingIntent.FLAG_IMMUTABLE);
+    try {
+      nm.notify(
+          JOB,
+          new Notification.Builder(c, "updates")
+              .setContentIntent(open)
+              .setAutoCancel(true)
+              .setSmallIcon(android.R.drawable.stat_sys_download_done)
+              .setContentTitle("Quiet Home update ready")
+              .setContentText("Tap to review and install")
+              .build());
+    } catch (SecurityException ignored) {
+    }
+  }
+
   static final AtomicBoolean busy = new AtomicBoolean();
 
   static SharedPreferences prefs(Context c) {
@@ -46,8 +86,11 @@ public class Updates extends JobService {
     JobScheduler js = c.getSystemService(JobScheduler.class);
     if (!enabled(c)) {
       if (js.getPendingJob(JOB) != null) js.cancel(JOB);
+      if (js.getPendingJob(DAILY) != null) js.cancel(DAILY);
+      c.getSystemService(NotificationManager.class).cancel(JOB);
       return;
     }
+    daily(c);
     if (js.getPendingJob(JOB) == null) {
       JobInfo job =
           new JobInfo.Builder(JOB, new ComponentName(c, Updates.class))
@@ -62,6 +105,11 @@ public class Updates extends JobService {
   volatile boolean stopped;
 
   public boolean onStartJob(JobParameters params) {
+    if (!enabled(this) || busy.get()) return false;
+
+    String last = prefs(this).getString("checkedAt", "0");
+    long elapsed = System.currentTimeMillis() - Long.parseLong(last);
+    if (elapsed >= 0 && elapsed < 3600000) return false;
     stopped = false;
     if (!enabled(this)
         || !getPackageManager().canRequestPackageInstalls()
@@ -136,13 +184,20 @@ public class Updates extends JobService {
     File file = new File(c.getCacheDir(), "candidate.apk");
     try {
       PackageInfo old = installed(c);
+      status(c, "Checking GitHub…");
       ByteArrayOutputStream code = new ByteArrayOutputStream();
       download("version.txt", code, 24);
       long wanted = Long.parseLong(code.toString("UTF-8").trim());
+      prefs(c)
+          .edit()
+          .putString("checkedAt", "" + System.currentTimeMillis())
+          .putString("dailyCheck", java.time.LocalDate.now().toString())
+          .apply();
       if (wanted <= old.getLongVersionCode()) {
         report(c, h, "Up to date");
         return;
       }
+      status(c, "Downloading update…");
       try (FileOutputStream out = new FileOutputStream(file)) {
         download("QuietHome.apk", out, 32 * 1024 * 1024);
       }
@@ -214,6 +269,7 @@ public class Updates extends JobService {
           } catch (Exception ignored) {
           }
         status(c, "Confirmation needed · tap Check and install latest");
+        notifyUpdate(c);
         Toast.makeText(c, "Quiet Home update ready in Settings → App updates", Toast.LENGTH_LONG)
             .show();
       } else

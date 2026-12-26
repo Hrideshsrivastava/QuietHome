@@ -20,6 +20,25 @@ class ScheduleTest {
       String action = Schedule.swipe(moves[i][0], moves[i][1], i == 4 || i == 8, i != 5, i != 9);
       if (!expected[i].equals(action)) throw new AssertionError("Gesture " + i + " " + action);
     }
-    System.out.println("5760 minute and 10 gesture checks passed");
+    if (!Schedule.askDuration("", 30)
+        || Schedule.askDuration("", 0)
+        || Schedule.askDuration("0", 30)
+        || !Schedule.askDuration("1", 0)) throw new AssertionError("Duration defaults");
+    if (Schedule.extended(-2000, 1) != 60000
+        || Schedule.extended(13000, 5) != 313000
+        || Schedule.extended(0, 10) != 600000) throw new AssertionError("Extension");
+    for (String url :
+        new String[] {
+          "http://example.com",
+          "javascript:alert(1)",
+          "intent://example.com",
+          "file:///data",
+          "https://example.com@evil.example",
+          "https://bad host.com",
+          ""
+        }) if (!Schedule.secureAddress(url).isEmpty()) throw new AssertionError(url);
+    if (!Schedule.secureAddress(" example.com/page?q=1 ").equals("https://example.com/page?q=1"))
+      throw new AssertionError("Website");
+    System.out.println("Schedule, gesture, session and web address checks passed");
   }
 }

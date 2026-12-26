@@ -3,6 +3,31 @@ package app.quiethome.launcher;
 import java.time.*;
 
 final class Schedule {
+  static long extended(long left, int minutes) {
+    return Math.max(0, left) + 60000L * minutes;
+  }
+
+  static boolean askDuration(String mode, long delay) {
+    return mode.equals("1") || (mode.isEmpty() && delay > 0);
+  }
+
+  static String secureAddress(String raw) {
+    String url = raw.trim();
+    if (!url.contains("://")) url = "https://" + url;
+    try {
+      java.net.URI u = new java.net.URI(url);
+      if (!"https".equalsIgnoreCase(u.getScheme())
+          || u.getHost() == null
+          || !u.getHost().contains(".")
+          || u.getRawUserInfo() != null
+          || u.getPort() > 65535
+          || url.length() > 4096) return "";
+      return "https" + url.substring(5);
+    } catch (Exception ex) {
+      return "";
+    }
+  }
+
   static String swipe(float dx, float dy, boolean drawer, boolean up, boolean down) {
     float h = Math.abs(dx), v = Math.abs(dy);
     if (h >= 46 && h > v * 1.3f)

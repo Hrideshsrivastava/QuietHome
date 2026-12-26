@@ -144,7 +144,9 @@ public class Home extends Activity {
             });
     held = isHome();
     show(false);
+    reviewSession = SessionAlarm.OPEN.equals(getIntent().getAction());
     requestPin(getIntent());
+    if (Updates.OPEN.equals(getIntent().getAction())) updates();
     IntentFilter changes = new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
     changes.addAction(Intent.ACTION_PACKAGE_REMOVED);
     changes.addAction(Intent.ACTION_PACKAGE_CHANGED);
@@ -166,6 +168,7 @@ public class Home extends Activity {
             return;
           }
           if (Intent.ACTION_USER_PRESENT.equals(i.getAction())) {
+            Updates.daily(c);
             morning(false);
             return;
           }
@@ -201,13 +204,18 @@ public class Home extends Activity {
 
   protected void onNewIntent(Intent i) {
     super.onNewIntent(i);
+    pendingSession = null;
     close();
     show(false);
+    reviewSession = SessionAlarm.OPEN.equals(i.getAction());
     requestPin(i);
+    if (Updates.OPEN.equals(i.getAction())) updates();
+    root.post(this::checkTimer);
   }
 
   protected void onPause() {
     live = false;
+    root.removeCallbacks(endCheck);
     if (gate != null) gate.dismiss();
     super.onPause();
   }
@@ -223,6 +231,12 @@ public class Home extends Activity {
       put("seen", "1");
       put("active", "1");
     }
+    if (pendingSession != null) {
+      String k = pendingSession;
+      pendingSession = null;
+      if (visible(k) && allowed(k)) duration(k);
+    }
+    checkTimer();
     refresh();
   }
 
@@ -285,6 +299,9 @@ public class Home extends Activity {
               if (!a.contains(k)) a.add(k);
               save("pins", a);
               put("hidden" + k, "");
+              apps.put(k, String.valueOf(item.getShortLabel()));
+              websites.put(k, item);
+              show(false);
               refresh();
             } catch (Exception ex) {
               toast("Unable to add shortcut");
@@ -326,6 +343,21 @@ public class Home extends Activity {
                 if (a.packageName.contains("permissioncontroller")
                     || a.packageName.contains("deskclock")) protect.add(a.packageName);
               }
+              try {
+                for (LauncherActivityInfo entry :
+                    getSystemService(LauncherApps.class)
+                        .getActivityList(null, android.os.Process.myUserHandle())) {
+                  ComponentName name = entry.getComponentName();
+                  String key = name.flattenToString();
+                  if (name.getPackageName().equals(getPackageName()) || found.containsKey(key))
+                    continue;
+                  if (!entry.getActivityInfo().exported || !entry.getActivityInfo().enabled)
+                    continue;
+                  if (name.getClassName().contains("AppDetailsActivity")) continue;
+                  found.put(key, entry.getLabel().toString());
+                }
+              } catch (RuntimeException ignored) {
+              }
               Map<String, ShortcutInfo> shortcuts = new HashMap<>();
               try {
                 LauncherApps la = getSystemService(LauncherApps.class);
@@ -352,11 +384,17 @@ public class Home extends Activity {
                     if (id != generation || isDestroyed()) return;
                     safe = protect;
                     websites = shortcuts;
+                    for (String link : items("links"))
+                      if (!get("url" + link).isEmpty()) found.put(link, get("title" + link));
                     boolean changed = !apps.equals(found);
                     apps = found;
                     if (!live) return;
                     if (!drawer && (changed || expired)) show(false);
                     else if (drawer && changed) filter();
+                    if (webRefresh) {
+                      webRefresh = false;
+                      addHome(true);
+                    } else checkTimer();
                   });
             })
         .start();
@@ -664,7 +702,18 @@ public class Home extends Activity {
 
     if (get("day").equals(LocalDate.now().toString()) && !get("today").isEmpty())
       button(page, get("today"), 17, accent, this::today);
-    flex(page, new View(this));
+    View blank = new View(this);
+    flex(page, blank);
+    blank.setOnLongClickListener(
+        v -> {
+          addHome(false);
+          return true;
+        });
+    if (!SessionAlarm.key(this).isEmpty()
+        && SessionAlarm.left(this) > 0
+        && visible(SessionAlarm.key(this)))
+      button(page, "◷  Manage session", 15, accent, () -> sessionPanel(SessionAlarm.key(this)))
+          .setGravity(17);
     int count = 0;
     for (String k : pins())
       if (visible(k)) {
@@ -677,7 +726,15 @@ public class Home extends Activity {
         }
         count++;
       }
-    page.addView(new View(this), -1, dp(24));
+    TextView plus =
+        button(
+            page,
+            count == 0 ? "＋  Add to Home" : "＋",
+            count == 0 ? 17 : 23,
+            count == 0 ? accent : muted,
+            () -> addHome(false));
+    plus.setContentDescription("Add to Home");
+    plus.setGravity(17);
     LinearLayout bar = box(true);
     body.addView(bar);
     corner(bar, true);
@@ -774,11 +831,119 @@ public class Home extends Activity {
 
   ArrayList<String> results = new ArrayList<>();
 
+  boolean site(String k) {
+    return k.startsWith("site.");
+  }
+
+  boolean web(String k) {
+    return site(k)
+        || websites.containsKey(k)
+        || k.contains(".webapk.")
+        || k.startsWith("org.chromium.webapk");
+  }
+
+  void addPin(String k) {
+    ArrayList<String> a = pins();
+    if (!a.contains(k)) a.add(k);
+    save("pins", a);
+    close();
+    show(false);
+    toast("Added " + label(k) + " to Home");
+  }
+
+  void addHome(boolean onlyWeb) {
+    ArrayList<String> sorted = new ArrayList<>();
+    ArrayList<String> current = pins();
+    for (String k : apps.keySet()) if (visible(k) && (!onlyWeb || web(k))) sorted.add(k);
+    sorted.sort(Comparator.comparing(this::label, Collator.getInstance()));
+    Options o = new Options();
+    o.add("＋  Save a website by address", this::saveWebsite);
+    if (!onlyWeb) o.add("Web apps & shortcuts", () -> addHome(true));
+    else {
+      o.add(
+          "Missing a Chrome shortcut?",
+          () ->
+              menu(
+                  "Set Quiet Home as default, then reopen the site in Chrome and choose Add to Home"
+                      + " screen. Shortcuts from another launcher may need adding again. You can"
+                      + " also paste its address here.",
+                  "Save website",
+                  this::saveWebsite));
+      o.add(
+          "Refresh installed apps",
+          () -> {
+            webRefresh = true;
+            refresh();
+          });
+    }
+    for (String k : sorted)
+      o.add(
+          (current.contains(k) ? "✓   " : "")
+              + label(k)
+              + (site(k) ? "  ·  " + Uri.parse(get("url" + k)).getHost() : ""),
+          () -> {
+            if (current.contains(k)) actions(k);
+            else addPin(k);
+          });
+    o.showMenu(onlyWeb ? "Web apps & shortcuts" : "Add to Home");
+  }
+
+  boolean webRefresh;
+
+  EditText field(LinearLayout b, String hint) {
+    EditText t = new EditText(this);
+    t.setHint(hint);
+    t.setTextColor(ink);
+    t.setHintTextColor(muted);
+    t.setSingleLine();
+    t.setMinHeight(dp(56));
+    b.addView(t);
+    return t;
+  }
+
+  void saveWebsite() {
+    LinearLayout b = panel("Save a website");
+    txt(b, "Open a secure link from Home or All apps. Only save addresses you trust.", 15, muted);
+    EditText url = field(b, "https://example.com");
+    url.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+    EditText name = field(b, "Name (optional)");
+    name.setFilters(new InputFilter[] {new InputFilter.LengthFilter(60)});
+    primary(
+        tile(
+            b,
+            "Add to Home",
+            () -> {
+              String address = Schedule.secureAddress(url.getText().toString());
+              if (address.isEmpty()) {
+                url.setError("Enter a valid HTTPS address");
+                return;
+              }
+              String k = "site." + UUID.randomUUID() + "/link";
+              ArrayList<String> links = items("links");
+              for (String saved : links)
+                if (address.equals(get("url" + saved))) {
+                  k = saved;
+                  break;
+                }
+              String title = name.getText().toString().trim();
+              if (title.isEmpty()) title = Uri.parse(address).getHost();
+              if (!links.contains(k)) links.add(k);
+              put("url" + k, address);
+              put("title" + k, title);
+              put("hidden" + k, "");
+              save("links", links);
+              apps.put(k, title);
+              addPin(k);
+            }));
+    button(b, "Cancel", 16, muted, this::close).setGravity(17);
+    present(b);
+  }
+
   void catalog() {
     LinearLayout nav = box(true);
     body.addView(nav);
     button(nav, "← Home", 15, accent, () -> show(false));
-    button(nav, "Help", 15, muted, this::help);
+    button(nav, "Web apps", 15, accent, () -> addHome(true));
     button(nav, "Settings", 15, ink, this::settings);
     body.setFocusableInTouchMode(true);
     body.requestFocus();
@@ -846,7 +1011,8 @@ public class Home extends Activity {
           return true;
         });
     TextView empty = new TextView(this);
-    style(empty, "No matching apps", 16, muted);
+    style(empty, "No matches · Find or add a website", 16, accent);
+    empty.setOnClickListener(v -> addHome(true));
     body.addView(empty);
     list.setEmptyView(empty);
     if (on("keyboard")) focus();
@@ -876,6 +1042,7 @@ public class Home extends Activity {
       if (visible(k)) {
         if (!names.add(label(k))) duplicates.add(label(k));
         int r = Math.min(rank(label(k)), rank(apps.get(k)));
+        if (site(k)) r = Math.min(r, rank(Uri.parse(get("url" + k)).getHost()));
         if (r < 3) {
           results.add(k);
           ranks.put(k, r);
@@ -1300,8 +1467,10 @@ public class Home extends Activity {
     o.add(
         i < 0 ? "Pin to Home" : "Unpin",
         () -> {
-          if (i < 0) a.add(k);
-          else a.remove(k);
+          if (i < 0) {
+            addPin(k);
+            return;
+          } else a.remove(k);
           save("pins", a);
           show(drawer);
         });
@@ -1352,6 +1521,29 @@ public class Home extends Activity {
                     save("pins", a);
                     show(drawer);
                   }));
+      if (site(k)) {
+        o.add(
+            "Remove website",
+            () ->
+                menu(
+                    "Remove " + label(k) + " from Home and All apps?",
+                    "Remove",
+                    () -> {
+                      ArrayList<String> links = items("links");
+                      links.remove(k);
+                      save("links", links);
+                      a.remove(k);
+                      save("pins", a);
+                      if (k.equals(SessionAlarm.key(this))) SessionAlarm.clear(this);
+                      for (String key : p.getAll().keySet())
+                        if (key.endsWith(k) || key.endsWith(pkg(k)) || get(key).equals(k))
+                          p.edit().remove(key).apply();
+                      apps.remove(k);
+                      show(drawer);
+                    }));
+        o.showMenu(label(k) + "\n" + Uri.parse(get("url" + k)).getHost());
+        return;
+      }
       Uri uri = Uri.fromParts("package", pkg(k), null);
       o.add("App info", () -> start(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri)));
       if (!websites.containsKey(k))
@@ -1457,6 +1649,14 @@ public class Home extends Activity {
                   put("delay" + id, "" + n);
                   rules(k);
                 }));
+    o.add(
+        "Choose session length  ·  " + (promptForTime(id) ? "On" : "Off"),
+        () -> {
+          boolean active = promptForTime(id);
+          put("timed" + id, active ? "0" : "1");
+          if (active && pkg(SessionAlarm.key(this)).equals(id)) SessionAlarm.clear(this);
+          rules(k);
+        });
     if (number("delay" + id) > 0)
       o.add(
           "Remove opening pause",
@@ -1485,9 +1685,13 @@ public class Home extends Activity {
       o.add(
           "Stop block",
           () -> menu("End this block early?", "End block", () -> until("block" + id, 0)));
+    if (promptForTime(id)) o.add("Timer settings", this::timerSettings);
     o.add("Weekly schedule", () -> schedule(id));
     o.add("Test a 3-second pause", this::demo);
-    o.showMenu(label(k) + (allowed(k) ? " · Launcher only" : " · Inactive"));
+    o.showMenu(
+        label(k)
+            + (websites.containsKey(k) ? " · Shared browser rules" : "")
+            + (allowed(k) ? " · Launcher only" : " · Inactive"));
   }
 
   String pretty(LocalTime time) {
@@ -1672,13 +1876,210 @@ public class Home extends Activity {
     attempt(k, 0);
   }
 
+  boolean reviewSession;
+  String pendingSession;
+  final Runnable endCheck = () -> checkTimer();
+
+  void checkTimer() {
+    root.removeCallbacks(endCheck);
+    if (!live) return;
+    String k = SessionAlarm.key(this);
+    if (k.isEmpty() || !held || !on("active") || left("pause") > 0) {
+      if (!get("timerKey").isEmpty()) SessionAlarm.clear(this);
+      reviewSession = false;
+      return;
+    }
+    if (!apps.containsKey(k)) return;
+    if (!allowed(k) || !visible(k)) {
+      SessionAlarm.clear(this);
+      return;
+    }
+    long ms = SessionAlarm.left(this);
+    if (ms > 0) root.postDelayed(endCheck, ms + 20);
+    if ((reviewSession || ms <= 0) && (dialog == null || !dialog.isShowing())) {
+      reviewSession = false;
+      sessionPanel(k);
+    }
+  }
+
+  void sessionPanel(String k) {
+    if (k.isEmpty() || !k.equals(SessionAlarm.key(this)) || !visible(k)) {
+      show(false);
+      return;
+    }
+    long ms = SessionAlarm.left(this);
+    LinearLayout b = panel(ms <= 0 ? "Time is up" : ((ms + 59999) / 60000) + " min left");
+    txt(b, label(k), 21, ink);
+    txt(
+        b,
+        websites.containsKey(k)
+            ? "Blocking affects this browser and its shortcuts in Quiet Home."
+            : "Blocking applies to launches from Quiet Home.",
+        15,
+        muted);
+    primary(
+        tile(
+            b,
+            "Leave app",
+            () -> {
+              SessionAlarm.clear(this);
+              close();
+              show(false);
+            }));
+    tile(
+        b,
+        "Block for…",
+        () ->
+            minutes(
+                "Block for how many minutes?",
+                30,
+                1440,
+                n -> {
+                  if (allowed(k)) {
+                    until("block" + pkg(k), n);
+                    toast("Blocked for " + n + " min");
+                  }
+                  SessionAlarm.clear(this);
+                  show(false);
+                }));
+    LinearLayout extensions = box(true);
+    TextView more = button(b, "More options  ▾", 14, muted, () -> {});
+    more.setGravity(17);
+    more.setContentDescription("More options, add time");
+    b.addView(extensions);
+    extensions.setVisibility(View.GONE);
+    more.setOnClickListener(
+        v -> {
+          boolean open = extensions.getVisibility() != 0;
+          extensions.setVisibility(open ? 0 : 8);
+          more.setText(open ? "Add time  ▴" : "More options  ▾");
+        });
+    for (int n : new int[] {1, 5, 10})
+      button(
+          extensions,
+          "+" + n + " min",
+          16,
+          accent,
+          () -> {
+            if (!k.equals(SessionAlarm.key(this))) {
+              close();
+              return;
+            }
+            close();
+            launchTimed(k, Schedule.extended(SessionAlarm.left(this), n));
+          });
+    present(b);
+  }
+
+  boolean promptForTime(String id) {
+    return Schedule.askDuration(get("timed" + id), number("delay" + id));
+  }
+
+  void duration(String k) {
+    LinearLayout b = panel("How long do you need?");
+    txt(b, label(k), 20, accent);
+    String current = SessionAlarm.key(this);
+    if (!current.isEmpty() && SessionAlarm.left(this) > 0) {
+      if (current.equals(k))
+        tile(
+            b,
+            "Resume · " + ((SessionAlarm.left(this) + 59999) / 60000) + " min left",
+            () -> {
+              close();
+              if (SessionAlarm.left(this) > 0) attempt(k, 3);
+              else sessionPanel(k);
+            });
+      txt(b, "Choosing a new timer replaces your current session.", 14, muted);
+    }
+    txt(
+        b,
+        "Elapsed time continues if you switch apps. Tap the reminder to leave, block or extend.",
+        15,
+        muted);
+    LinearLayout presets = box(true);
+    b.addView(presets);
+    for (int n : new int[] {1, 5, 10, 15, 30})
+      button(
+              presets,
+              "" + n,
+              18,
+              accent,
+              () -> {
+                close();
+                launchTimed(k, n * 60000L);
+              })
+          .setContentDescription(n + " minutes");
+    txt(b, "MINUTES", 12, muted).setGravity(17);
+    tile(
+        b,
+        "Custom duration",
+        () -> {
+          minutes("Minutes · 1 to 180", 10, 180, n -> launchTimed(k, n * 60000L));
+          gate = dialog;
+        });
+    if (!getSystemService(NotificationManager.class).areNotificationsEnabled()) {
+      tile(
+          b,
+          "Enable reminders",
+          () -> {
+            close();
+            pendingSession = k;
+            requestPermissions(new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 306);
+          });
+      txt(b, "Without alerts, return Home to see when time is up.", 14, muted);
+    } else if (!getSystemService(AlarmManager.class).canScheduleExactAlarms()) {
+      tile(
+          b,
+          "Allow precise timers",
+          () -> {
+            pendingSession = k;
+            start(
+                new Intent(
+                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                    Uri.parse("package:" + getPackageName())));
+          });
+      txt(b, "Android may delay reminders without precise timers.", 14, muted);
+    }
+    button(b, "Cancel", 16, muted, this::close).setGravity(17);
+    present(b);
+    gate = dialog;
+  }
+
+  public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+    super.onRequestPermissionsResult(code, permissions, results);
+    if (live && code == 306 && pendingSession != null) {
+      String k = pendingSession;
+      pendingSession = null;
+      root.post(
+          () -> {
+            if (live && visible(k)) duration(k);
+          });
+    }
+  }
+
+  void launchTimed(String k, long ms) {
+    if (!live || !visible(k)) return;
+    attempt(k, 3, ms);
+  }
+
   void attempt(String k, int step) {
+    attempt(k, step, 0);
+  }
+
+  void attempt(String k, int step, long durationMs) {
     if (!live) return;
     if (!apps.containsKey(k)) {
       toast("App unavailable");
       return;
     }
     String id = pkg(k);
+    if (step == 0
+        && k.equals(SessionAlarm.key(this))
+        && SessionAlarm.left(this) <= 0
+        && allowed(k)) {
+      sessionPanel(k);
+      return;
+    }
     if (allowed(k)) {
       String reason = left("block" + id) > 0 ? "Manual block · " + remaining("block" + id) : "";
       if (!on("skip" + id))
@@ -1704,19 +2105,42 @@ public class Home extends Activity {
         return;
       }
     }
-    if (k.contains("/@")) {
-      ShortcutInfo si = websites.get(k);
-      try {
-        if (si != null) getSystemService(LauncherApps.class).startShortcut(si, null, null);
-        else toast("Shortcut unavailable");
-      } catch (Exception e) {
-        toast("Shortcut unavailable");
-      }
+    if (allowed(k) && step < 3 && promptForTime(id)) {
+      duration(k);
       return;
     }
-    start(
-        Intent.makeMainActivity(ComponentName.unflattenFromString(k))
-            .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+    try {
+      if (site(k)) {
+        String address = Schedule.secureAddress(get("url" + k));
+        if (address.isEmpty()) {
+          toast("Website unavailable");
+          return;
+        }
+        startActivity(
+            new Intent(Intent.ACTION_VIEW, Uri.parse(address))
+                .addCategory(Intent.CATEGORY_BROWSABLE));
+      } else if (k.contains("/@")) {
+        ShortcutInfo si = websites.get(k);
+        if (si == null) {
+          toast("Shortcut unavailable");
+          return;
+        }
+        getSystemService(LauncherApps.class).startShortcut(si, null, null);
+      } else
+        startActivity(
+            Intent.makeMainActivity(ComponentName.unflattenFromString(k))
+                .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+    } catch (Exception e) {
+      toast("Unable to open " + label(k));
+      return;
+    }
+    if (durationMs > 0 && allowed(k)) {
+      try {
+        SessionAlarm.start(this, k, durationMs);
+      } catch (RuntimeException e) {
+        toast("Reminder unavailable. Return Home to check your timer.");
+      }
+    }
   }
 
   void countdown(String name, int seconds, Runnable done) {
@@ -1819,6 +2243,12 @@ public class Home extends Activity {
                       Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                       Uri.parse("package:" + getPackageName()))));
     o.add("Check and install latest", () -> Updates.manual(this));
+    if (!getSystemService(NotificationManager.class).areNotificationsEnabled())
+      o.add(
+          "Enable update notifications",
+          () ->
+              requestPermissions(
+                  new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 307));
     o.add(
         "Automatic updates · " + state("autoUpdate"),
         () -> {
@@ -1840,12 +2270,47 @@ public class Home extends Activity {
     o.add(
         "Release notes",
         () -> start(new Intent(Intent.ACTION_VIEW, Uri.parse(Updates.BASE + "/releases"))));
-    o.showMenu("Quiet Home " + Updates.version(this) + "\n" + get("updateStatus"));
+    String checked =
+        number("checkedAt") == 0
+            ? "Not checked yet"
+            : "Last checked "
+                + java.text.DateFormat.getDateTimeInstance(
+                        java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                    .format(new java.util.Date(number("checkedAt")));
+    o.showMenu("Quiet Home " + Updates.version(this) + "\n" + checked + "\n" + get("updateStatus"));
+  }
+
+  void timerSettings() {
+    Options o = new Options();
+    if (!SessionAlarm.key(this).isEmpty())
+      o.add("Manage current session", () -> sessionPanel(SessionAlarm.key(this)));
+    if (!getSystemService(NotificationManager.class).areNotificationsEnabled())
+      o.add(
+          "Allow timer notifications",
+          () ->
+              requestPermissions(
+                  new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 306));
+    o.add(
+        "Notification settings",
+        () ->
+            start(
+                new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
+    o.add(
+        "Precise reminders · "
+            + (getSystemService(AlarmManager.class).canScheduleExactAlarms() ? "On" : "Off"),
+        () ->
+            start(
+                new Intent(
+                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                    Uri.parse("package:" + getPackageName()))));
+    o.showMenu("Session timers");
   }
 
   void settings() {
     Options o = new Options();
     o.add(held ? "Default Home  ·  Change" : "Preview  ·  Make default", this::chooser);
+    o.add("Add to Home", () -> addHome(false));
     o.add("Accent color  ·  " + hues[hue()], this::palette);
     o.add(
         "Preview sunrise",
@@ -1884,6 +2349,7 @@ public class Home extends Activity {
                   });
           h.showMenu("Hidden here only · visible in Android");
         });
+    o.add("Session timers", this::timerSettings);
     o.add("Today priority", this::today);
     o.add(
         "Launch rules  ·  "
@@ -1898,6 +2364,7 @@ public class Home extends Activity {
                 on("active") ? "Turn off rules" : "Reactivate",
                 () -> {
                   flip("active");
+                  if (!on("active")) SessionAlarm.clear(this);
                   settings();
                 });
           for (String k : apps.keySet()) if (visible(k)) r.add(label(k), () -> rules(k));
@@ -1912,6 +2379,7 @@ public class Home extends Activity {
                 "Pause all",
                 Arrays.asList("15 minutes", "One hour", "Until resumed", "Resume now"),
                 i -> {
+                  if (i != 3) SessionAlarm.clear(this);
                   if (i == 2) put("pause", "" + Long.MAX_VALUE);
                   else until("pause", new int[] {15, 60, 0, 0}[i]);
                   settings();
@@ -2004,10 +2472,11 @@ public class Home extends Activity {
                   if (i == 0) put("hue", "");
                   if (i == 0) for (String k : appearanceKeys) put(k, "");
                   if (i == 1) put("today", "");
+                  if (i >= 2) SessionAlarm.clear(this);
                   if (i == 2)
                     for (String k : p.getAll().keySet())
                       if (k.matches(
-                          "(boot|elapsed)?(weekly|skip|block|delay|intent|pause|essential).*"))
+                          "(boot|elapsed)?(weekly|skip|block|delay|timed|intent|pause|essential).*"))
                         put(k, "");
                   if (i == 3) {
                     p.edit().clear().apply();
