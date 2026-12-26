@@ -2,6 +2,7 @@ package app.quiethome.launcher;
 
 import static org.junit.Assert.*;
 
+import android.content.Intent;
 import android.os.*;
 import android.view.*;
 import android.widget.*;
@@ -20,9 +21,20 @@ public class DrawerTest {
   public static class TestHome extends Home {
     @Override
     void refresh() {}
+
+    Intent launched;
+    Bundle options;
+    int launches;
+
+    @Override
+    public void startActivity(Intent intent, Bundle bundle) {
+      launched = intent;
+      options = bundle;
+      launches++;
+    }
   }
 
-  Home home;
+  TestHome home;
 
   @Before
   public void setup() {
@@ -125,5 +137,44 @@ public class DrawerTest {
     assertEquals("Notes · App 1", home.drawerName("org.one/.Main"));
     assertEquals("Notes · App 2", home.drawerName("org.two/.Main"));
     assertEquals("Alpha", home.drawerName("org.a/.Main"));
+  }
+
+  @Test
+  public void oneSwipeTransition() {
+    home.put("SwipeLeft", "org.a/.Main");
+    swipe(310, 20);
+    assertEquals(1, home.launches);
+    assertTrue(home.dispatched);
+    assertNotNull(home.options);
+    assertTrue((home.launched.getFlags() & Intent.FLAG_ACTIVITY_NO_ANIMATION) != 0);
+    home.clearReveal();
+    home.open("org.b/.Main");
+    assertEquals(2, home.launches);
+    assertNull(home.options);
+    assertEquals(0, home.launched.getFlags() & Intent.FLAG_ACTIVITY_NO_ANIMATION);
+  }
+
+  @Test
+  public void systemOnlyKeepsDrawerMotion() {
+    home.put("systemSwipe", "1");
+    home.put("SwipeRight", "org.a/.Main");
+    swipe(20, 310);
+    assertNull(home.reveal);
+    assertEquals(1, home.launches);
+    assertNull(home.options);
+    assertEquals(0, home.launched.getFlags() & Intent.FLAG_ACTIVITY_NO_ANIMATION);
+    swipe(310, 20);
+    verifyDrawer();
+  }
+
+  @Test
+  public void websiteSwipeSkipsTransition() {
+    home.put("urlsite.test", "https://example.org/");
+    home.apps.put("site.test", "Website");
+    home.put("SwipeLeft", "site.test");
+    swipe(310, 20);
+    assertEquals(1, home.launches);
+    assertEquals("https://example.org/", home.launched.getDataString());
+    assertTrue((home.launched.getFlags() & Intent.FLAG_ACTIVITY_NO_ANIMATION) != 0);
   }
 }

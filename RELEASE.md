@@ -1,5 +1,5 @@
-Quiet Home 0.6.3 • Android 14–16
+Quiet Home 0.6.4 • Android 14–16
 
-- All apps centers names across the screen and keeps long titles on one line.
-- Identical names get a short, searchable hint such as Messages · Google or Messages · System. The drawer no longer appends package IDs.
-- Your custom names stay in place. Hints disappear when names are unique.
+- Removed the extra fade after a swipe. Quiet Home requests no Android transition after its directional preview.
+- If your phone still adds another animation, hold the clock and switch Swipe animation to Android only. This skips the app preview while keeping Home, All apps and Settings gestures.
+- No Developer Options or system-wide animation changes required.

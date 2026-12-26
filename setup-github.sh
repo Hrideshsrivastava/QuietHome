@@ -13,5 +13,5 @@ fi
 git push "https://github.com/$repo.git" main
 base64 < "$dir/QuietHome.p12" | tr -d '\n' | gh secret set SIGNING_KEY -R "$repo"
 gh secret set STORE_PASS -R "$repo" < "$dir/password"
-git tag -l v0.6.3 | grep -qx v0.6.3 || git tag v0.6.3
-git push "https://github.com/$repo.git" refs/tags/v0.6.3
+git tag -l v0.6.4 | grep -qx v0.6.4 || git tag v0.6.4
+git push "https://github.com/$repo.git" refs/tags/v0.6.4

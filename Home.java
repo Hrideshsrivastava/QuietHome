@@ -463,7 +463,7 @@ public class Home extends Activity {
           catalog(page);
         }
       } else {
-        if (origin == null || !valid(direction)) return;
+        if (origin == null || !valid(direction) || on("systemSwipe")) return;
         pull = appPanel(target);
       }
       stage.addView(pull, -1, -1);
@@ -1690,6 +1690,18 @@ public class Home extends Activity {
               return true;
             });
     }
+    tile(
+        b,
+        "Swipe animation  ·  " + (on("systemSwipe") ? "Android only" : "Quiet Home"),
+        () -> {
+          flip("systemSwipe");
+          shortcuts();
+        });
+    txt(
+        b,
+        "Choose Android only if your phone shows a second transition when opening an app.",
+        15,
+        muted);
     txt(
         b,
         "Tap between Camera and Phone for All apps. If favorites scroll, swipe up between Camera"
@@ -2348,11 +2360,7 @@ public class Home extends Activity {
               // Keep the panel behind the opening window until Android hides Home.
               dispatched = true;
               root.postDelayed(dismissReveal, 1200);
-              launchApp(
-                  k,
-                  durationMs,
-                  ActivityOptions.makeCustomAnimation(this, R.anim.app_fade, R.anim.home_exit)
-                      .toBundle());
+              launchApp(k, durationMs, true);
             })
         .start();
   }
@@ -2588,7 +2596,7 @@ public class Home extends Activity {
     if (!live || !strictApp(k) || !apps.containsKey(k)) return;
     launchSwipe = "";
     Focus.allowOnce(pkg(k));
-    launchApp(k, 0, null);
+    launchApp(k, 0, false);
   }
 
   void launchTimed(String k, long ms) {
@@ -2660,13 +2668,18 @@ public class Home extends Activity {
       duration(k);
       return;
     }
-    Schedule.Edge edge = Schedule.edge(launchSwipe, motion());
+    boolean customSwipe = !launchSwipe.isEmpty() && !on("systemSwipe");
+    Schedule.Edge edge = Schedule.edge(launchSwipe, customSwipe && motion());
     launchSwipe = "";
     if (edge != null && stage.isLaidOut()) revealApp(k, durationMs, edge);
-    else launchApp(k, durationMs, null);
+    else launchApp(k, durationMs, customSwipe);
   }
 
-  void launchApp(String k, long durationMs, Bundle options) {
+  void launchApp(String k, long durationMs, boolean suppressTransition) {
+    // Pinned shortcuts accept launch options but expose no Intent flags.
+    Bundle options =
+        suppressTransition ? ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle() : null;
+    int flags = suppressTransition ? Intent.FLAG_ACTIVITY_NO_ANIMATION : 0;
     try {
       if (site(k)) {
         String address = Schedule.secureAddress(get("url" + k));
@@ -2677,6 +2690,7 @@ public class Home extends Activity {
         }
         startActivity(
             new Intent(Intent.ACTION_VIEW, Uri.parse(address))
+                .addFlags(flags)
                 .addCategory(Intent.CATEGORY_BROWSABLE),
             options);
       } else if (k.contains("/@")) {
@@ -2690,7 +2704,7 @@ public class Home extends Activity {
       } else
         startActivity(
             Intent.makeMainActivity(ComponentName.unflattenFromString(k))
-                .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED),
+                .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED | flags),
             options);
     } catch (Exception e) {
       clearReveal();
@@ -3157,7 +3171,7 @@ public class Home extends Activity {
     o.add("Appearance", () -> appearance(new HashMap<>()));
     o.tags = "";
     o.add("Clock app", () -> chooseClock(false));
-    o.section("Home & gestures", "swipe");
+    o.section("Home & gestures", "swipe animation");
     o.add("Gestures", this::shortcuts);
     o.tags = "";
     o.add(
