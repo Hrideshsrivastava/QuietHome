@@ -59,6 +59,11 @@ final class Schedule {
     TOP(0, -1);
     final int x, y;
 
+    float remaining(float dx, float dy, int width, int height) {
+      int extent = x == 0 ? height : width;
+      return 1 - Math.max(0, Math.min(1, -(x * dx + y * dy) / Math.max(1, extent)));
+    }
+
     Edge(int x, int y) {
       this.x = x;
       this.y = y;
@@ -69,9 +74,9 @@ final class Schedule {
     if (!motion) return null;
     switch (gesture) {
       case "SwipeLeft":
-        return Edge.LEFT;
-      case "SwipeRight":
         return Edge.RIGHT;
+      case "SwipeRight":
+        return Edge.LEFT;
       case "Up":
         return Edge.BOTTOM;
       case "Down":
@@ -81,11 +86,21 @@ final class Schedule {
     }
   }
 
+  static String settingsNavigation(String key, boolean settings) {
+    if (!settings) return key;
+    return key.equals("Back") ? "ToApps" : "";
+  }
+
   static String swipe(float dx, float dy, boolean drawer, boolean up, boolean down) {
+    return gesture(dx, dy, drawer, up, down, 46);
+  }
+
+  static String gesture(
+      float dx, float dy, boolean drawer, boolean up, boolean down, float threshold) {
     float h = Math.abs(dx), v = Math.abs(dy);
-    if (h >= 46 && h > v * 1.3f)
-      return drawer ? (dx > 0 ? "Back" : "") : (dx > 0 ? "SwipeRight" : "Drawer");
-    if (!drawer && v >= 46 && v > h * 1.3f) {
+    if (h >= threshold && h > v * 1.3f)
+      return drawer ? (dx > 0 ? "Back" : "Settings") : (dx > 0 ? "SwipeRight" : "Drawer");
+    if (!drawer && v >= threshold && v > h * 1.3f) {
       if (dy < 0 && up) return "Up";
       if (dy > 0 && down) return "Down";
     }

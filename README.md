@@ -1,4 +1,4 @@
-# Quiet Home 0.6.0
+# Quiet Home 0.6.1
 
 Android 14–16 preview. The package and signer match 0.1 and 0.2.0. The 0.2.0 updater points at an obsolete repository. Install over the previous version without uninstalling. Keep the signing key backed up outside Git.
 
@@ -8,7 +8,7 @@ The offline sky uses local time, with daylight from 6 AM until 6 PM. Settings �
 
 Weather data by [Open-Meteo](https://open-meteo.com/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). City searches and rounded city coordinates are sent to Open-Meteo over HTTPS. Like other network services it sees your IP address. No GPS or usage information is sent. This optional feature refreshes about every 30 minutes while the dial is visible. After three hours without a successful refresh it falls back to the offline clear sky. Reduce motion freezes the animation. Battery saver lowers its frame rate.
 
-Swipe left opens the drawer from the left by default. Change it under Gestures or hold a favorite and choose Assign a swipe. Tap between Camera and Phone to reach All apps regardless of gesture settings. Assigned apps slide into view by name from the left, right, bottom (up swipe) or top (down swipe) before launch. Settings → Appearance → Reduce motion skips this reveal. Android controls the final transition into the app.
+Swipe left opens the drawer from the right by default. Change it under Gestures or hold a favorite and choose Assign a swipe. Tap between Camera and Phone to reach All apps regardless of gesture settings. Drag left to pull from the right or right to pull from the left. Up pulls from the bottom and down pulls from the top. All apps and Home follow your finger. External apps show a name preview until release. Pull back to less than 46 dp to cancel. Opening rules still apply. Settings → Appearance → Reduce motion skips this reveal. Android controls the final transition into the app.
 
 ## Try it
 
@@ -43,7 +43,7 @@ Preview release. Phone-specific Chrome integration and reminder timing still nee
 
 ## Personalization
 
-Swipe left for Settings. Pick Accent color or Preview sunrise. The unmarked ring alone shows charge remaining. The animated sky repeats every 20 seconds. Tap the time to open Clock or choose an app under Settings → Clock app. Home follows your system time format without AM or PM. Sunrise plays on the first unlocked Home visit from 4 AM until noon local time. Reduce motion disables it. Hold the space between the bottom icons to open Settings.
+From All apps, swipe left for Settings and right from Settings to return. Pick Accent color or Preview sunrise. The unmarked ring alone shows charge remaining. The animated sky repeats every 20 seconds. Tap the time to open Clock or choose an app under Settings → Clock app. Home follows your system time format without AM or PM. Sunrise plays on the first unlocked Home visit from 4 AM until noon local time. Reduce motion disables it. Hold the space between the bottom icons to open Settings.
 
 For browser shortcuts, set Quiet Home as default and use Add to Home screen in Chrome. Shortcuts created under other launchers may need to be added again. Browser shortcuts share rules with their host browser. Installed WebAPKs use their own package. Hold any label to rename it.
 
@@ -66,7 +66,7 @@ Build verification covered APK v3 signature, manifest inspection and 5,760 local
 
 ## Updates on phones
 
-Install 0.6.0 once on each phone. In All apps → Settings → App updates, allow Quiet Home as an installation source and enable automatic updates. After returning from Android settings reopen App updates. An unmetered background check runs roughly twice daily when the battery permits. Scheduling resumes when Home opens after reboot. Android may require confirmation. Use Check and install latest while the launcher is open if prompted. To stop automatic checks disable the toggle. Revoke installation access in Android settings if desired.
+Install 0.6.1 once on each phone. In All apps → Settings → App updates, allow Quiet Home as an installation source and enable automatic updates. After returning from Android settings reopen App updates. An unmetered background check runs roughly twice daily when the battery permits. Scheduling resumes when Home opens after reboot. Android may require confirmation. Use Check and install latest while the launcher is open if prompted. To stop automatic checks disable the toggle. Revoke installation access in Android settings if desired.
 
 The app requests Internet, network state and installer permissions. Network requests expose ordinary connection metadata to GitHub. No launcher preferences or app lists are uploaded. The installer verifies the exact package, increasing version code and matching certificate before submitting a full APK to Android. Updates may restart the launcher.
 
@@ -76,7 +76,7 @@ The public Hrideshsrivastava/QuietHome repository hosts the source and GitHub Re
 
 For first-time provisioning with owner GitHub CLI access, run bash setup-github.sh from this directory. It expects ../private-signing/QuietHome.p12 and ../private-signing/password, or set SIGNING_DIR to their directory. Back these up securely. The script sets SIGNING_KEY and STORE_PASS as encrypted repository secrets. The workflow publishes with the built-in GitHub Actions token. Restrict workflow and tag changes to trusted maintainers.
 
-For later releases increase versionCode and versionName in AndroidManifest.xml, update RELEASE.md with public notes, commit and push main. Push the matching tag, for example git tag v0.6.0 followed by git push origin v0.6.0. Alternatively run Publish Quiet Home from Actions on main after changing the versions. The workflow tests, signs, verifies and publishes APK, checksum and version.txt. Do not reuse version codes. Roll back by releasing fixed code with a higher version.
+For later releases increase versionCode and versionName in AndroidManifest.xml, update RELEASE.md with public notes, commit and push main. Push the matching tag, for example git tag v0.6.1 followed by git push origin v0.6.1. Alternatively run Publish Quiet Home from Actions on main after changing the versions. The workflow tests, signs, verifies and publishes APK, checksum and version.txt. Do not reuse version codes. Roll back by releasing fixed code with a higher version.
 
 Verify the Actions run, public release assets, and an upgrade on a test phone with saved favorites before broad deployment. Local tests cover schedule boundaries, signature continuity and simulated publication. Android installation still needs device verification.
 

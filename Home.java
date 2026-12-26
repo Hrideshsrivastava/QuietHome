@@ -25,7 +25,7 @@ public class Home extends Activity {
   Map<String, String> apps = new LinkedHashMap<>();
   Set<String> safe = new HashSet<>();
   int bg, ink, accent, muted, align, size, gap;
-  boolean drawer, held, live;
+  boolean drawer, held, live, inSettings;
   float x, y;
   int generation;
   String query = "";
@@ -142,7 +142,11 @@ public class Home extends Activity {
         .registerOnBackInvokedCallback(
             0,
             () -> {
-              if (reveal != null) clearReveal();
+              if (pull != null) {
+                tracking = false;
+                retract(true);
+              } else if (reveal != null) clearReveal();
+              else if (inSettings) show(true, "ToApps");
               else if (drawer) show(false);
             });
     held = isHome();
@@ -209,6 +213,8 @@ public class Home extends Activity {
 
   protected void onNewIntent(Intent i) {
     super.onNewIntent(i);
+    tracking = false;
+    retract(false);
     clearReveal();
     launchSwipe = "";
     pendingSession = null;
@@ -222,6 +228,8 @@ public class Home extends Activity {
 
   protected void onPause() {
     live = false;
+    tracking = false;
+    retract(false);
     if (!dispatched) clearReveal();
     root.removeCallbacks(endCheck);
     if (gate != null) gate.dismiss();
@@ -423,10 +431,132 @@ public class Home extends Activity {
   boolean tracking, canUp, canDown;
   String direction = "";
 
+  FrameLayout pull;
+  boolean finishingPage;
+  Schedule.Edge origin;
+  String target;
+
+  void drag(float dx, float dy) {
+    if (pull == null) {
+      origin = Schedule.edge(direction, true);
+      target = get(direction);
+      boolean back = direction.equals("Back");
+      boolean settings = direction.equals("Settings"), toApps = direction.equals("ToApps");
+      if (back || settings || toApps || direction.equals("Drawer") || target.equals("Search")) {
+        origin =
+            (back || toApps)
+                ? Schedule.Edge.LEFT
+                : (direction.equals("Drawer") || settings) ? Schedule.Edge.RIGHT : origin;
+        pull = new FrameLayout(this);
+        pull.setBackgroundColor(bg);
+        pull.setPadding(
+            root.getPaddingLeft(),
+            root.getPaddingTop(),
+            root.getPaddingRight(),
+            root.getPaddingBottom());
+        LinearLayout page = box(false);
+        pull.addView(page, -1, -1);
+        if (settings) settingsPage(page);
+        else if (back) homePage(page, false);
+        else {
+          query = "";
+          catalog(page);
+        }
+      } else {
+        if (origin == null || !valid(direction)) return;
+        pull = appPanel(target);
+      }
+      stage.addView(pull, -1, -1);
+    }
+    float fraction = origin.remaining(dx, dy, stage.getWidth(), stage.getHeight());
+    float tx = origin.x * stage.getWidth() * fraction, ty = origin.y * stage.getHeight() * fraction;
+    pull.setTranslationX(tx);
+    pull.setTranslationY(ty);
+    // Keep the name centered in the portion already exposed.
+    View content = pull.getChildAt(0);
+    if (content instanceof TextView) {
+      content.setTranslationX(-tx * .5f);
+      content.setTranslationY(-ty * .5f);
+      content.setAlpha(Math.min(1, (1 - fraction) * 4));
+    }
+    body.animate().cancel();
+    body.setTranslationX(-origin.x * stage.getWidth() * (1 - fraction) * .16f);
+    body.setTranslationY(-origin.y * stage.getHeight() * (1 - fraction) * .16f);
+    body.setAlpha(1 - .22f * (1 - fraction));
+  }
+
+  void retract(boolean animate) {
+    if (pull == null) return;
+    FrameLayout panel = pull;
+    pull = null;
+    finishingPage = false;
+    panel.animate().cancel();
+    if (direction.equals("Back")) dial = null;
+    if (animate && motion())
+      panel
+          .animate()
+          .translationX(origin.x * stage.getWidth())
+          .translationY(origin.y * stage.getHeight())
+          .setDuration(160)
+          .withEndAction(() -> stage.removeView(panel))
+          .start();
+    else stage.removeView(panel);
+    settle();
+  }
+
+  void finishPage() {
+    finishingPage = true;
+    FrameLayout panel = pull;
+    panel
+        .animate()
+        .translationX(0)
+        .translationY(0)
+        .setDuration(finishTime(panel))
+        .setInterpolator(new android.view.animation.PathInterpolator(.2f, .65f, .25f, 1))
+        .withEndAction(
+            () -> {
+              if (panel == pull) adoptPage(panel);
+            })
+        .start();
+  }
+
+  void adoptPage(FrameLayout panel) {
+    finishingPage = false;
+    pull = null;
+    LinearLayout page = (LinearLayout) panel.getChildAt(0);
+    panel.removeView(page);
+    stage.removeView(panel);
+    root.removeAllViews();
+    body = page;
+    flex(root, body);
+    drawer = !direction.equals("Back");
+    inSettings = direction.equals("Settings");
+    if (inSettings) {
+      getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(), 0);
+    } else if (drawer) {
+      dial = null;
+      body.requestFocus();
+      if (target.equals("Search") || on("keyboard")) focus();
+    } else {
+      query = "";
+      getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(), 0);
+      if (dial != null) dial.sync();
+    }
+  }
+
+  long finishTime(View panel) {
+    float remaining =
+        Math.max(
+            Math.abs(panel.getTranslationX()) / Math.max(1, stage.getWidth()),
+            Math.abs(panel.getTranslationY()) / Math.max(1, stage.getHeight()));
+    return 70 + Math.round(120 * remaining);
+  }
+
   public boolean dispatchTouchEvent(MotionEvent e) {
-    if (reveal != null) return true;
+    if (reveal != null || finishingPage) return true;
     int a = e.getActionMasked();
     if (a == MotionEvent.ACTION_DOWN) {
+      retract(false);
       tracking = true;
       x = e.getX();
       y = e.getY();
@@ -440,17 +570,17 @@ public class Home extends Activity {
     }
     if (a == MotionEvent.ACTION_CANCEL || a == MotionEvent.ACTION_POINTER_DOWN) {
       tracking = false;
-      if (!direction.isEmpty()) settle();
+      retract(true);
     }
-    if (tracking && (a == 1 || a == 2)) {
+    boolean release = a == MotionEvent.ACTION_UP;
+    if (tracking && (release || a == MotionEvent.ACTION_MOVE)) {
       float dx = e.getX() - x, dy = e.getY() - y;
+      float density = getResources().getDisplayMetrics().density;
       String key =
-          Schedule.swipe(
-              dx / getResources().getDisplayMetrics().density,
-              dy / getResources().getDisplayMetrics().density,
-              drawer,
-              canUp,
-              canDown);
+          release
+              ? Schedule.swipe(dx / density, dy / density, drawer, canUp, canDown)
+              : Schedule.gesture(dx / density, dy / density, drawer, canUp, canDown, 12);
+      key = Schedule.settingsNavigation(key, inSettings);
       if (key.equals("Drawer") && valid("SwipeLeft")) key = "SwipeLeft";
       if (!key.isEmpty() && !key.equals("Drawer") && !key.equals("Back") && get(key).equals("None"))
         key = "";
@@ -461,30 +591,22 @@ public class Home extends Activity {
         super.dispatchTouchEvent(cancel);
         cancel.recycle();
       }
+      if (release) tracking = false;
       if (!direction.isEmpty()) {
-        if (a == 2 && motion()) {
-          body.animate().cancel();
-          boolean horiz =
-              direction.equals("Drawer")
-                  || direction.equals("Back")
-                  || direction.equals("SwipeLeft")
-                  || direction.equals("SwipeRight");
-          body.setTranslationX(horiz ? dx * .16f : 0);
-          body.setTranslationY(horiz ? 0 : dy * .16f);
-          body.setAlpha(.90f);
-        }
-        if (a == 1) {
-          tracking = false;
-          settle();
-          if (direction.equals(key)) {
-            if (key.equals("Drawer") || key.equals("Back")) show(!drawer, key);
+        if (motion()) drag(dx, dy);
+        if (release) {
+          if (direction.equals(key) && (pull == null || target.equals(get(key)))) {
+            if (pull != null && pull.getChildAt(0) instanceof LinearLayout) finishPage();
+            else if (key.equals("Settings") || key.equals("ToApps")) show(true, key);
+            else if (key.equals("Drawer") || key.equals("Back")) show(!drawer, key);
             else if (valid(key)) shortcut(key);
             else pickGesture(key);
           }
+          // A delay, duration chooser or block can defer a launch.
+          retract(true);
         }
         return true;
       }
-      if (a == 1) tracking = false;
     }
     boolean handled = super.dispatchTouchEvent(e);
     return handled || tracking;
@@ -546,7 +668,11 @@ public class Home extends Activity {
 
     void sync() {
       removeCallbacks(minuteTick);
-      if (!landscape || !isAttachedToWindow() || !live || drawer || !hasWindowFocus()) return;
+      if (!landscape
+          || !isAttachedToWindow()
+          || !live
+          || (drawer && (pull == null || !direction.equals("Back")))
+          || !hasWindowFocus()) return;
       eco = getSystemService(PowerManager.class).isPowerSaveMode();
       int rise = 360, set = 1080, minute = Sky.minutes(LocalTime.now()), sky = weather.condition();
       boolean night = !Sky.daylight(minute, rise, set);
@@ -750,10 +876,15 @@ public class Home extends Activity {
   }
 
   void show(boolean all, String from) {
-    boolean change = drawer != all;
+    if (pull != null) {
+      tracking = false;
+      retract(false);
+    }
+    boolean change = drawer != all || inSettings != from.equals("Settings");
+    inSettings = from.equals("Settings");
     drawer = all;
     query = "";
-    if (!all)
+    if (!all || inSettings)
       getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(), 0);
     root.removeAllViews();
     paintTheme();
@@ -765,10 +896,10 @@ public class Home extends Activity {
       body.setTranslationX(
           vertical
               ? 0
-              : from.equals("Drawer") || from.equals("SwipeLeft")
-                  ? -distance
-                  : from.equals("Back") || from.equals("SwipeRight")
-                      ? distance
+              : from.equals("Drawer") || from.equals("SwipeLeft") || inSettings
+                  ? distance
+                  : from.equals("Back") || from.equals("SwipeRight") || from.equals("ToApps")
+                      ? -distance
                       : dp(all ? 44 : -44));
       body.setTranslationY(vertical ? root.getHeight() * (from.equals("Up") ? .35f : -.35f) : 0);
       body.setAlpha(.15f);
@@ -780,11 +911,20 @@ public class Home extends Activity {
           .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1))
           .start();
     }
-    if (all) {
-      dial = null;
-      catalog();
+    if (inSettings) {
+      settingsPage(body);
       return;
     }
+    if (all) {
+      dial = null;
+      catalog(body);
+      if (on("keyboard")) focus();
+      return;
+    }
+    homePage(body, change);
+  }
+
+  void homePage(LinearLayout body, boolean change) {
     scroll = new ScrollView(this);
     scroll.setVerticalScrollBarEnabled(false);
     scroll.setFillViewport(true);
@@ -1021,7 +1161,8 @@ public class Home extends Activity {
     search.requestFocus();
     search.postDelayed(
         () -> {
-          if (drawer) getSystemService(InputMethodManager.class).showSoftInput(search, 1);
+          if (drawer && !inSettings && search.isAttachedToWindow())
+            getSystemService(InputMethodManager.class).showSoftInput(search, 1);
         },
         160);
   }
@@ -1138,11 +1279,21 @@ public class Home extends Activity {
     present(b);
   }
 
-  void catalog() {
+  void navButton(LinearLayout nav, String label, int color, Runnable action, boolean left) {
+    TextView item = button(nav, label, 15, color, action);
+    item.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+    item.setPadding(left ? 0 : dp(12), 0, left ? dp(12) : 0, 0);
+    item.setMinWidth(dp(48));
+    item.setGravity((left ? Gravity.LEFT : Gravity.RIGHT) | Gravity.CENTER_VERTICAL);
+  }
+
+  void catalog(LinearLayout body) {
     LinearLayout nav = box(true);
     body.addView(nav);
-    button(nav, "← Home", 15, accent, () -> show(false));
-    button(nav, "Settings", 15, ink, this::settings);
+    nav.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+    navButton(nav, "Home", accent, () -> show(false), true);
+    flex(nav, new View(this));
+    navButton(nav, "Settings", ink, () -> show(true, "Settings"), false);
     body.setFocusableInTouchMode(true);
     body.requestFocus();
     search = new EditText(this);
@@ -1213,7 +1364,6 @@ public class Home extends Activity {
     empty.setOnClickListener(v -> addHome(true));
     body.addView(empty);
     list.setEmptyView(empty);
-    if (on("keyboard")) focus();
     filter();
   }
 
@@ -2060,13 +2210,13 @@ public class Home extends Activity {
   String launchSwipe = "";
 
   FrameLayout stage;
-  TextView reveal;
+  FrameLayout reveal;
   boolean dispatched;
   final Runnable dismissReveal = this::clearReveal;
 
   void clearReveal() {
     if (reveal == null) return;
-    TextView panel = reveal;
+    FrameLayout panel = reveal;
     reveal = null;
     dispatched = false;
     root.removeCallbacks(dismissReveal);
@@ -2080,9 +2230,9 @@ public class Home extends Activity {
     super.onStop();
   }
 
-  void revealApp(String k, long durationMs, Schedule.Edge edge) {
+  FrameLayout appPanel(String k) {
+    FrameLayout frame = new FrameLayout(this);
     TextView panel = new TextView(this);
-    reveal = panel;
     panel.setText(label(k));
     panel.setTextColor(ink);
     panel.setTextSize(size + 5);
@@ -2095,16 +2245,42 @@ public class Home extends Activity {
     glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
     glow.setGradientRadius(stage.getWidth() * .82f);
     glow.setColors(new int[] {Scene.mix(bg, accent, .22f), bg});
-    panel.setBackground(glow);
-    panel.setTranslationX(edge.x * stage.getWidth());
-    panel.setTranslationY(edge.y * stage.getHeight());
-    stage.addView(panel, -1, -1);
+    frame.setBackground(glow);
+    frame.addView(panel, -1, -1);
+    return frame;
+  }
+
+  void revealApp(String k, long durationMs, Schedule.Edge edge) {
+    FrameLayout panel;
+    if (pull != null && k.equals(target) && origin == edge) {
+      panel = pull;
+      pull = null;
+      settle();
+    } else {
+      panel = appPanel(k);
+      panel.setTranslationX(edge.x * stage.getWidth());
+      panel.setTranslationY(edge.y * stage.getHeight());
+      stage.addView(panel, -1, -1);
+    }
+    reveal = panel;
+    long duration = finishTime(panel);
+    android.view.animation.PathInterpolator easing =
+        new android.view.animation.PathInterpolator(.2f, .65f, .25f, 1);
+    panel
+        .getChildAt(0)
+        .animate()
+        .translationX(0)
+        .translationY(0)
+        .alpha(1)
+        .setDuration(duration)
+        .setInterpolator(easing)
+        .start();
     panel
         .animate()
         .translationX(0)
         .translationY(0)
-        .setDuration(190)
-        .setInterpolator(new android.view.animation.PathInterpolator(.2f, .65f, .25f, 1))
+        .setDuration(duration)
+        .setInterpolator(easing)
         .withEndAction(
             () -> {
               if (panel != reveal) return;
@@ -2825,8 +3001,7 @@ public class Home extends Activity {
       groups.computeIfAbsent(group, key -> new Options()).add(name, action);
     }
 
-    void display() {
-      LinearLayout b = panel("Settings");
+    void populate(LinearLayout b) {
       EditText q = new EditText(Home.this);
       q.setSingleLine();
       q.setHint("Search settings");
@@ -2881,11 +3056,34 @@ public class Home extends Activity {
             public void onTextChanged(CharSequence s, int a, int n, int c) {}
           });
       render.accept("");
-      present(b);
     }
   }
 
+  void settingsPage(LinearLayout page) {
+    LinearLayout nav = box(true);
+    page.addView(nav);
+    navButton(nav, "All apps", accent, () -> show(true, "ToApps"), true);
+    ScrollView sc = new ScrollView(this);
+    flex(page, sc);
+    LinearLayout b = box(false);
+    b.setGravity(Gravity.TOP);
+    sc.addView(b);
+    txt(b, "Settings", 32, ink);
+    settingsMenu().populate(b);
+  }
+
   void settings() {
+    if (inSettings) {
+      close();
+      show(true, "Settings");
+      return;
+    }
+    LinearLayout b = panel("Settings");
+    settingsMenu().populate(b);
+    present(b);
+  }
+
+  SettingsMenu settingsMenu() {
     SettingsMenu o = new SettingsMenu();
     o.section("Home & gestures", "launcher");
     o.add(held ? "Default Home  ·  Change" : "Preview  ·  Make default", this::chooser);
@@ -2986,7 +3184,7 @@ public class Home extends Activity {
     o.add("App updates · " + state("autoUpdate"), this::updates);
     o.add("Help & practice", this::help);
     o.add("Reset options", this::reset);
-    o.display();
+    return o;
   }
 
   String[] appearanceKeys = {

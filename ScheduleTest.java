@@ -57,17 +57,30 @@ class ScheduleTest {
       if (Schedule.inside("1 09:00 10:00", t) != (m >= 540 && m < 600)) throw new AssertionError(t);
     }
     String[] gestures = {"SwipeLeft", "SwipeRight", "Up", "Down"};
-    int[][] offsets = {{-1, 0}, {1, 0}, {0, 1}, {0, -1}};
+    int[][] offsets = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     for (int i = 0; i < gestures.length; i++) {
       Schedule.Edge edge = Schedule.edge(gestures[i], true);
+      int width = 1080, height = 2400;
+      int span = edge.x == 0 ? height : width;
+      for (int pixels = -20; pixels <= span + 20; pixels++) {
+        float fraction = edge.remaining(-edge.x * pixels, -edge.y * pixels, width, height);
+        float shown = (1 - fraction) * span;
+        if (Math.abs(shown - Math.max(0, Math.min(span, pixels))) > .001f)
+          throw new AssertionError(gestures[i] + " drag " + pixels);
+      }
       if (edge.x != offsets[i][0]
           || edge.y != offsets[i][1]
           || Schedule.edge(gestures[i], false) != null) throw new AssertionError(gestures[i]);
     }
     for (String g : new String[] {"", "Drawer", "Back"})
       if (Schedule.edge(g, true) != null) throw new AssertionError(g);
-    System.out.println("Directional launches and reduced motion passed");
-    String[] expected = {"SwipeRight", "Up", "Down", "Drawer", "Back", "", "", "", "", ""};
+    if (!Schedule.gesture(-16, 0, false, true, true, 12).equals("Drawer")
+        || !Schedule.swipe(-16, 0, false, true, true).isEmpty()
+        || !Schedule.swipe(-46, 0, false, true, true).equals("Drawer")
+        || !Schedule.gesture(0, -35, false, false, true, 12).isEmpty())
+      throw new AssertionError("Preview, release or scrolling threshold");
+    System.out.println("Four proportional drags, bounds, thresholds and reduced motion passed");
+    String[] expected = {"SwipeRight", "Up", "Down", "Drawer", "Back", "", "", "", "Settings", ""};
     float[][] moves = {
       {95, 16}, {15, -92}, {3, 77}, {-99, 20}, {110, -5}, {0, -90}, {5, 4}, {76, 74}, {-70, 0},
       {10, 89}
@@ -76,6 +89,12 @@ class ScheduleTest {
       String action = Schedule.swipe(moves[i][0], moves[i][1], i == 4 || i == 8, i != 5, i != 9);
       if (!expected[i].equals(action)) throw new AssertionError("Gesture " + i + " " + action);
     }
+    if (!Schedule.settingsNavigation(Schedule.swipe(-90, 0, true, false, false), false)
+            .equals("Settings")
+        || !Schedule.settingsNavigation(Schedule.swipe(90, 0, true, false, false), true)
+            .equals("ToApps")
+        || !Schedule.settingsNavigation(Schedule.swipe(-90, 0, true, false, false), true).isEmpty())
+      throw new AssertionError("All apps and Settings navigation");
     if (!Schedule.askDuration("", 30)
         || Schedule.askDuration("", 0)
         || Schedule.askDuration("0", 30)
