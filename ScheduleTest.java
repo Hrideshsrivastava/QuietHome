@@ -4,6 +4,23 @@ import java.time.LocalDateTime;
 
 class ScheduleTest {
   public static void main(String[] args) {
+    for (int i = 0; i < Sky.LOOP_MS; i++) {
+      if (Sky.phase(i) != Sky.phase(i + Sky.LOOP_MS) || Sky.phase(i) != Sky.phase(i + 5000000000L))
+        throw new AssertionError("Phase drift");
+    }
+    java.time.format.DateTimeFormatter clock =
+        java.time.format.DateTimeFormatter.ofPattern(Sky.CLOCK_12, java.util.Locale.US);
+    java.time.format.DateTimeFormatter clock24 =
+        java.time.format.DateTimeFormatter.ofPattern(Sky.CLOCK_24, java.util.Locale.US);
+    for (int m = 0; m < 1440; m++) {
+      java.time.LocalTime time = java.time.LocalTime.of(m / 60, m % 60);
+      if (!clock24.format(time).equals(time.toString()))
+        throw new AssertionError("24-hour clock " + m);
+      String expectedClock = (1 + (m / 60 + 11) % 12) + ":" + (m % 60 < 10 ? "0" : "") + m % 60;
+      if (!clock.format(java.time.LocalTime.of(m / 60, m % 60)).equals(expectedClock))
+        throw new AssertionError("Clock " + m);
+    }
+    System.out.println("20,000 loop phases and 2,880 dial times passed");
     LocalDateTime start = LocalDateTime.parse("2026-01-05T00:00");
     for (int m = 0; m < 2880; m++) {
       LocalDateTime t = start.plusMinutes(m);

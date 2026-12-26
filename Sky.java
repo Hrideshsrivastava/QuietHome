@@ -3,6 +3,19 @@ package app.quiethome.launcher;
 import java.time.*;
 
 final class Sky {
+  static final String CLOCK_12 = "h:mm", CLOCK_24 = "HH:mm";
+  static final int LOOP_MS = 20_000;
+
+  // Wrap integer time first so long uptimes never reduce animation precision.
+  static float phase(long millis) {
+    return Math.floorMod(millis, (long) LOOP_MS) / (float) LOOP_MS;
+  }
+
+  static float fade(float distance, float width) {
+    float u = Math.min(1, Math.max(0, distance / width));
+    return u * u * (3 - 2 * u);
+  }
+
   static final String[] NAMES = {"Clear", "Clouds", "Fog", "Rain", "Snow", "Storm"};
 
   static boolean webPackage(String k) {

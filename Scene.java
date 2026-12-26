@@ -70,7 +70,10 @@ final class Scene {
     p.setAlpha(Math.max(0, Math.min(255, alpha)));
   }
 
-  void draw(Canvas c, float t, float dawn) {
+  void draw(Canvas c, long elapsed, float dawn) {
+    // All oscillators complete whole cycles. Moving objects wrap outside the clip.
+    float phase = Sky.phase(elapsed);
+    float angle = (float) (2 * Math.PI * phase);
     c.save();
     c.clipPath(clip);
     p.setStyle(Paint.Style.FILL);
@@ -81,16 +84,16 @@ final class Scene {
       for (int i = 1; i < 41; i++) {
         float x = (i * 73 % 207) - 103, y = (i * 43 % 101) - 99;
         if (Math.abs(x) < 87 && y > -62) continue;
-        tint(ink, (int) ((wet ? 36 : 115) * (1 + .62 * sin(t * (.55f + i % 5 * .16f) + i * 5))));
+        tint(ink, (int) ((wet ? 36 : 115) * (1 + .62 * sin(angle * (2 + i % 3) + i * 5))));
         c.drawCircle(x, y, i % 6 == 0 ? 1.1f : .65f, p);
       }
     }
     float altitude =
         night ? .62f : Math.max(0, sin(3.14159f * (minute - rise) / Math.max(1, set - rise)));
-    float cy = 90 - (36 + 14 * altitude) * dawn + 1.1f * sin(t * .62f);
+    float cy = 90 - (36 + 14 * altitude) * dawn + 1.1f * sin(angle * 2);
     c.save();
     c.translate(0, cy);
-    float breath = 1 + .06f * sin(t * .94f);
+    float breath = 1 + .06f * sin(angle * 3);
     c.scale(breath, breath);
     p.setShader(night ? cool : warm);
     tint(Color.WHITE, wet ? 95 : night ? 135 : 224);
@@ -102,7 +105,7 @@ final class Scene {
     c.restore();
     int haze = weather == 0 ? 2 : 6;
     for (int j = 0; j < haze; j++) {
-      float x = ((t * (2 + j % 3) + j * 83) % 410) - 205;
+      float x = (j * 83 + 53) % 255 - 127 + (10 + j % 3 * 4) * sin(angle + j * 1.31f);
       float y = weather == 2 ? 42 + j * 7 : 20 + (j * 17) % 33;
       tint(weather == 0 ? light : ink, weather == 0 ? 19 : weather == 2 ? 36 : night ? 25 : 42);
       c.drawRoundRect(x - 45, y, x + 45, y + (weather == 0 ? 1.4f : 4), 4, 4, p);
@@ -112,10 +115,10 @@ final class Scene {
       }
     }
     if (morning && !wet && weather != 4) {
-      float x = (t % 19) * 21 - 123;
+      float x = phase * 400 - 134;
       for (int j = 0; j < 5; j++) {
-        float bx = x - j * 11, by = 19 + sin(t * .7f + j * .48f) * 4 + (j % 2) * 7 + j * 2;
-        float wing = 2.6f * sin(t * 9 + j * 1.25f) - 1;
+        float bx = x - j * 11, by = 19 + sin(angle * 2 + j * .48f) * 4 + (j % 2) * 7 + j * 2;
+        float wing = 2.6f * sin(angle * 29 + j * 1.25f) - 1;
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(1.25f);
         tint(mix(ink, bg, .18f), 200);
@@ -132,17 +135,19 @@ final class Scene {
       c.drawPath(hills[j], p);
       if (weather == 2 && j < 2) {
         tint(ink, 28);
-        float drift = sin(t * .32f + j) * 30;
+        float drift = sin(angle + j) * 30;
         c.drawOval(-105 + drift, 65 + j * 13, 94 + drift, 72 + j * 13, p);
       }
     }
     if (wet || weather == 4) {
       boolean snow = weather == 4;
       for (int i = 1; i <= (weather == 5 ? 88 : 56); i++) {
-        float y = (i * 61 + t * (snow ? 10 + i % 9 : 85 + i % 6 * 14)) % 214 - 108;
-        float x = (i * 97 % 251) - 125 + (snow ? sin(t * .9f + i) * 5 : -y * .22f);
-        float alpha = Math.min(1, (108 - Math.abs(y)) * .045f);
-        if (Math.abs(x) < 86 && y > -62 && y < 10) alpha *= .12f;
+        float y = (i * 61 + phase * 264 * (snow ? 1 + i % 2 : 7 + i % 6)) % 264 - 132;
+        float x = (i * 97 % 251) - 125 + (snow ? sin(angle * 3 + i) * 5 : -y * .22f);
+        float alpha = Sky.fade(118 - Math.abs(y), 25);
+        float clockMask =
+            Sky.fade(94 - Math.abs(x), 14) * Sky.fade(y + 72, 16) * Sky.fade(17 - y, 14);
+        alpha *= 1 - .88f * clockMask;
         tint(night ? 0xffbadbff : ink, (int) (alpha * (snow ? 166 : night ? 128 : 93)));
         if (snow) c.drawCircle(x, y, .7f + i % 3 * .37f, p);
         else {

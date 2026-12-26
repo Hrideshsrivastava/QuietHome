@@ -224,7 +224,7 @@ final class Weather {
         "Preview scenes",
         () ->
             h.choose(
-                "Preview for 15 seconds",
+                "Preview for 20 seconds",
                 Arrays.asList(
                     "Morning birds",
                     "Afternoon rain",

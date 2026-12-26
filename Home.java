@@ -523,14 +523,14 @@ public class Home extends Activity {
     final boolean landscape = !on("plain");
     final boolean reduced = on("still");
     int battery = -1;
-    long previewUntil, timeBase = SystemClock.uptimeMillis();
+    long previewUntil, timeBase;
     int previewIndex = -1;
     boolean eco;
     final Runnable minuteTick = this::sync;
 
     void preview(int index) {
       previewIndex = index;
-      previewUntil = now() + 15000;
+      previewUntil = now() + Sky.LOOP_MS;
       timeBase = SystemClock.uptimeMillis();
       sync();
     }
@@ -603,10 +603,10 @@ public class Home extends Activity {
       c.scale(r / 128, r / 128);
       if (landscape) {
         boolean run = !reduced && android.animation.ValueAnimator.areAnimatorsEnabled();
-        float seconds = run ? (SystemClock.uptimeMillis() - timeBase) * .001f : 0;
+        long elapsed = run ? SystemClock.uptimeMillis() - timeBase : 0;
         float f =
             run && !scene.night && previewIndex <= 0 ? Math.min(1, (now() - dawnStart) / 3400f) : 1;
-        scene.draw(c, seconds, f * f * (3 - 2 * f));
+        scene.draw(c, elapsed, f * f * (3 - 2 * f));
         if (run && live && hasWindowFocus() && isShown() && getWindowVisibility() == VISIBLE)
           postInvalidateDelayed(eco ? 100 : 32);
       }
@@ -618,12 +618,6 @@ public class Home extends Activity {
       if (battery > 0) {
         pen.setColor(accent);
         c.drawArc(-124, -124, 124, 124, -90, 3.6f * battery, false, pen);
-      }
-      pen.setStrokeWidth(.8f);
-      for (int i = 0; i < 60; i++) {
-        pen.setColor((ink & 0xffffff) | (i % 5 == 0 ? 0x99000000 : 0x44000000));
-        c.drawLine(0, -113, 0, i % 5 == 0 ? -105 : -110, pen);
-        c.rotate(6);
       }
     }
   }
@@ -713,8 +707,8 @@ public class Home extends Activity {
     frame.addView(dial, -1, -1);
     dial.battery(registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED)));
     TextClock t = new TextClock(this);
-    t.setFormat12Hour("h:mm");
-    t.setFormat24Hour("HH:mm");
+    t.setFormat12Hour(Sky.CLOCK_12);
+    t.setFormat24Hour(Sky.CLOCK_24);
     t.setTextColor(ink);
     t.setGravity(17);
     t.setTypeface(Typeface.create("sans-serif-light", 0));
