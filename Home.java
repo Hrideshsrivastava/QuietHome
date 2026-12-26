@@ -596,8 +596,12 @@ public class Home extends Activity {
         if (motion()) drag(dx, dy);
         if (release) {
           if (direction.equals(key) && (pull == null || target.equals(get(key)))) {
-            if (pull != null && pull.getChildAt(0) instanceof LinearLayout) finishPage();
-            else if (key.equals("Settings") || key.equals("ToApps")) show(true, key);
+            if (pull != null && pull.getChildAt(0) instanceof LinearLayout) {
+              // The completion callback owns the panel until it becomes the active page.
+              finishPage();
+              return true;
+            }
+            if (key.equals("Settings") || key.equals("ToApps")) show(true, key);
             else if (key.equals("Drawer") || key.equals("Back")) show(!drawer, key);
             else if (valid(key)) shortcut(key);
             else pickGesture(key);
@@ -1292,7 +1296,8 @@ public class Home extends Activity {
     body.addView(nav);
     nav.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
     navButton(nav, "Home", accent, () -> show(false), true);
-    flex(nav, new View(this));
+    // Only fill horizontal space. An unconstrained View takes the whole drawer height.
+    nav.addView(new Space(this), new LinearLayout.LayoutParams(0, 0, 1));
     navButton(nav, "Settings", ink, () -> show(true, "Settings"), false);
     body.setFocusableInTouchMode(true);
     body.requestFocus();
