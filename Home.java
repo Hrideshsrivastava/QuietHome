@@ -230,6 +230,7 @@ public class Home extends Activity {
 
   protected void onResume() {
     super.onResume();
+    Focus.home();
     clearReveal();
     Updates.schedule(this);
     live = true;
@@ -399,6 +400,7 @@ public class Home extends Activity {
                     restoreWebPins(found);
                     boolean changed = !apps.equals(found);
                     apps = found;
+                    registerApps();
                     if (!live) return;
                     if (!drawer && (changed || expired)) show(false);
                     else if (drawer && changed) filter();
@@ -1053,7 +1055,7 @@ public class Home extends Activity {
     sorted.sort(Comparator.comparing(this::label, Collator.getInstance()));
     Options o = new Options();
     o.add("＋  Save a website by address", this::saveWebsite);
-    if (!onlyWeb) o.add("Web apps & shortcuts", () -> addHome(true));
+    if (!onlyWeb) o.add("Shortcuts", () -> addHome(true));
     else {
       o.add(
           "Missing a Chrome shortcut?",
@@ -1080,7 +1082,7 @@ public class Home extends Activity {
             if (current.contains(k)) actions(k);
             else addPin(k);
           });
-    o.showMenu(onlyWeb ? "Web apps & shortcuts" : "Add to Home");
+    o.showMenu(onlyWeb ? "Shortcuts" : "Add to Home");
   }
 
   boolean webRefresh;
@@ -1140,7 +1142,6 @@ public class Home extends Activity {
     LinearLayout nav = box(true);
     body.addView(nav);
     button(nav, "← Home", 15, accent, () -> show(false));
-    button(nav, "Web apps", 15, accent, () -> addHome(true));
     button(nav, "Settings", 15, ink, this::settings);
     body.setFocusableInTouchMode(true);
     body.requestFocus();
@@ -1375,7 +1376,6 @@ public class Home extends Activity {
 
   void choose(String title, List<String> values, Consumer<Integer> act) {
     LinearLayout b = panel(title);
-    boolean settings = title.equals("Quiet Home");
     if (values.isEmpty()) txt(b, "Nothing here yet", 16, muted);
     if (values.size() > 24) {
       EditText q = new EditText(this);
@@ -1403,9 +1403,6 @@ public class Home extends Activity {
     for (int i = 0; i < values.size(); i++) {
       int index = i;
       String v = values.get(i);
-      if (settings && (i == 0 || v.equals("Hidden apps") || v.startsWith("Device-wide")))
-        txt(b, i == 0 ? "HOME" : v.equals("Hidden apps") ? "FOCUS" : "SYSTEM", 12, accent)
-            .setLetterSpacing(.14f);
       Runnable select =
           () -> {
             close();
@@ -1722,9 +1719,11 @@ public class Home extends Activity {
                       a.remove(k);
                       save("pins", a);
                       if (k.equals(SessionAlarm.key(this))) SessionAlarm.clear(this);
-                      for (String key : p.getAll().keySet())
-                        if (key.endsWith(k) || key.endsWith(pkg(k)) || get(key).equals(k))
+                      for (Map.Entry<String, ?> entry : p.getAll().entrySet()) {
+                        String key = entry.getKey();
+                        if (key.endsWith(k) || key.endsWith(pkg(k)) || k.equals(entry.getValue()))
                           p.edit().remove(key).apply();
+                      }
                       apps.remove(k);
                       show(drawer);
                     }));
@@ -1841,6 +1840,7 @@ public class Home extends Activity {
         () -> {
           boolean active = promptForTime(id);
           put("timed" + id, active ? "0" : "1");
+          Focus.data(this).edit().remove("left" + id).remove("cool" + id).apply();
           if (active && pkg(SessionAlarm.key(this)).equals(id)) SessionAlarm.clear(this);
           rules(k);
         });
@@ -1872,13 +1872,19 @@ public class Home extends Activity {
       o.add(
           "Stop block",
           () -> menu("End this block early?", "End block", () -> until("block" + id, 0)));
+    if (!site(k) && !websites.containsKey(k)) {
+      if (strictApp(k)) {
+        limitOption(o, k, "budget", "Daily budget");
+        if (promptForTime(id)) limitOption(o, k, "cooldown", "Cooldown");
+      } else o.add("Strict mode & daily limits", this::focusSettings);
+    }
     if (promptForTime(id)) o.add("Timer settings", this::timerSettings);
     o.add("Weekly schedule", () -> schedule(id));
     o.add("Test a 3-second pause", this::demo);
     o.showMenu(
         label(k)
             + (websites.containsKey(k) ? " · Shared browser rules" : "")
-            + (allowed(k) ? " · Launcher only" : " · Inactive"));
+            + (allowed(k) ? (strictApp(k) ? " · Strict" : " · Launcher only") : " · Inactive"));
   }
 
   String pretty(LocalTime time) {
@@ -2206,12 +2212,6 @@ public class Home extends Activity {
     more.setContentDescription("More options, add time");
     b.addView(extensions);
     extensions.setVisibility(View.GONE);
-    more.setOnClickListener(
-        v -> {
-          boolean open = extensions.getVisibility() != 0;
-          extensions.setVisibility(open ? 0 : 8);
-          more.setText(open ? "Add time  ▴" : "More options  ▾");
-        });
     for (int n : new int[] {1, 5, 10})
       button(
           extensions,
@@ -2226,6 +2226,26 @@ public class Home extends Activity {
             close();
             launchTimed(k, Schedule.extended(SessionAlarm.left(this), n));
           });
+    TextView bypass =
+        button(
+            b,
+            "Override once · No reminder",
+            15,
+            muted,
+            () -> {
+              SessionAlarm.clear(this);
+              close();
+              attempt(k, 3);
+            });
+    bypass.setGravity(Gravity.CENTER);
+    bypass.setVisibility(View.GONE);
+    more.setOnClickListener(
+        v -> {
+          boolean open = extensions.getVisibility() != 0;
+          extensions.setVisibility(open ? 0 : 8);
+          bypass.setVisibility(open ? 0 : 8);
+          more.setText(open ? "Less  ▴" : "More options  ▾");
+        });
     present(b);
   }
 
@@ -2236,7 +2256,8 @@ public class Home extends Activity {
   void duration(String k) {
     LinearLayout b = panel("How long do you need?");
     txt(b, label(k), 20, accent);
-    String current = SessionAlarm.key(this);
+    boolean foreground = strictApp(k);
+    String current = foreground ? "" : SessionAlarm.key(this);
     if (!current.isEmpty() && SessionAlarm.left(this) > 0) {
       if (current.equals(k))
         tile(
@@ -2251,7 +2272,10 @@ public class Home extends Activity {
     }
     txt(
         b,
-        "Elapsed time continues if you switch apps. Tap the reminder to leave, block or extend.",
+        foreground
+            ? "Pauses when you leave or lock your phone."
+            : "Elapsed time continues if you switch apps. Tap the reminder to leave, block or"
+                + " extend.",
         15,
         muted);
     LinearLayout presets = box(true);
@@ -2275,7 +2299,9 @@ public class Home extends Activity {
           minutes("Minutes · 1 to 180", 10, 180, n -> launchTimed(k, n * 60000L));
           gate = dialog;
         });
-    if (!getSystemService(NotificationManager.class).areNotificationsEnabled()) {
+    if (foreground) {
+      overrideMenu(b, k);
+    } else if (!getSystemService(NotificationManager.class).areNotificationsEnabled()) {
       tile(
           b,
           "Enable reminders",
@@ -2315,6 +2341,26 @@ public class Home extends Activity {
     }
   }
 
+  void overrideMenu(LinearLayout b, String k) {
+    TextView toggle = button(b, "More options  ▾", 15, muted, () -> {});
+    TextView bypass = tile(b, "Override once  ·  5 min", () -> override(k));
+    bypass.setVisibility(View.GONE);
+    toggle.setOnClickListener(
+        v -> {
+          boolean open = bypass.getVisibility() != 0;
+          bypass.setVisibility(open ? 0 : 8);
+          toggle.setText(open ? "Less  ▴" : "More options  ▾");
+        });
+  }
+
+  void override(String k) {
+    close();
+    if (!live || !strictApp(k) || !apps.containsKey(k)) return;
+    launchSwipe = "";
+    Focus.allowOnce(pkg(k));
+    launchApp(k, 0, null);
+  }
+
   void launchTimed(String k, long ms) {
     if (!live || !visible(k)) return;
     attempt(k, 3, ms);
@@ -2343,15 +2389,29 @@ public class Home extends Activity {
       if (!on("skip" + id))
         for (String s : items("weekly" + id))
           if (Schedule.inside(s, LocalDateTime.now())) reason += "\nWeekly · " + summary(s);
+      if (strictApp(k)) {
+        SharedPreferences d = Focus.data(this);
+        if (d.getLong("cool" + id, 0) > System.currentTimeMillis()) reason = "Cooling down";
+        if (number("budget" + id) > 0
+            && LocalDate.now().toString().equals(d.getString("day" + id, ""))
+            && d.getLong("used" + id, 0) >= number("budget" + id) * 60000)
+          reason = "Daily limit reached";
+      }
       if (!reason.isEmpty()) {
         Options o = new Options();
         o.add("Home", () -> show(false));
         o.add("Settings", this::settings);
+        if (strictApp(k))
+          o.add(
+              "More options  ▾",
+              () ->
+                  menu(
+                      "Override this block for five minutes?", "Override once", () -> override(k)));
         o.showMenu(label(k) + "\n" + reason);
         return;
       }
       if (step == 0 && number("delay" + id) > 0) {
-        countdown(label(k), (int) number("delay" + id), () -> attempt(k, 1));
+        countdown(label(k), (int) number("delay" + id), () -> attempt(k, 1), k);
         return;
       }
       if (step < 2 && on("intent" + id)) {
@@ -2363,7 +2423,10 @@ public class Home extends Activity {
         return;
       }
     }
-    if (allowed(k) && step < 3 && promptForTime(id)) {
+    if (allowed(k)
+        && step < 3
+        && promptForTime(id)
+        && (!strictApp(k) || Focus.data(this).getLong("left" + id, -1) < 0)) {
       duration(k);
       return;
     }
@@ -2404,7 +2467,9 @@ public class Home extends Activity {
       toast("Unable to open " + label(k));
       return;
     }
-    if (durationMs > 0 && allowed(k)) {
+    if (durationMs > 0 && allowed(k) && strictApp(k)) {
+      Focus.data(this).edit().putLong("left" + pkg(k), durationMs).apply();
+    } else if (durationMs > 0 && allowed(k)) {
       try {
         SessionAlarm.start(this, k, durationMs);
       } catch (RuntimeException e) {
@@ -2413,7 +2478,7 @@ public class Home extends Activity {
     }
   }
 
-  void countdown(String name, int seconds, Runnable done) {
+  void countdown(String name, int seconds, Runnable done, String k) {
     LinearLayout b = panel(name);
     long end = now() + seconds * 1000L;
     class TimerRing extends View {
@@ -2462,6 +2527,7 @@ public class Home extends Activity {
     next.setGravity(17);
     next.setEnabled(false);
     next.setAlpha(.45f);
+    if (k != null && strictApp(k)) overrideMenu(b, k);
     button(b, "Cancel", 16, muted, this::close).setGravity(17);
     present(b);
     gate = dialog;
@@ -2487,7 +2553,8 @@ public class Home extends Activity {
     countdown(
         "Practice  ·  Mock Messages",
         3,
-        () -> menu("Practice  ·  2 simulated alerts. No app was opened.", "Finish", () -> {}));
+        () -> menu("Practice  ·  2 simulated alerts. No app was opened.", "Finish", () -> {}),
+        null);
   }
 
   void today() {
@@ -2552,6 +2619,7 @@ public class Home extends Activity {
 
   void timerSettings() {
     Options o = new Options();
+
     if (!SessionAlarm.key(this).isEmpty())
       o.add("Manage current session", () -> sessionPanel(SessionAlarm.key(this)));
     if (!getSystemService(NotificationManager.class).areNotificationsEnabled())
@@ -2577,10 +2645,252 @@ public class Home extends Activity {
     o.showMenu("Session timers");
   }
 
-  void settings() {
+  boolean strictApp(String k) {
+    return Focus.ready()
+        && !site(k)
+        && !websites.containsKey(k)
+        && p.getStringSet("eligible", Collections.emptySet()).contains(pkg(k));
+  }
+
+  void registerApps() {
+    if (!on("strict")) return;
+    Set<String> ids = new HashSet<>();
+    for (String k : apps.keySet())
+      if (!site(k) && !websites.containsKey(k) && !safe.contains(pkg(k))) ids.add(pkg(k));
+    p.edit().putStringSet("eligible", ids).putInt("focusAccent", accent).apply();
+  }
+
+  void focusSettings() {
+    LinearLayout b = panel("Strict mode");
+    txt(
+        b,
+        !on("strict")
+            ? "Off · Elapsed reminders"
+            : Focus.ready()
+                ? "On · Foreground time"
+                : !held
+                    ? "Choose Quiet Home as default"
+                    : !on("active")
+                        ? "Enable launch rules"
+                        : left("pause") > 0 ? "Rules paused" : "Waiting for Accessibility",
+        17,
+        accent);
+    txt(
+        b,
+        "For apps with session limits, count time only while the app is in front. Links and"
+            + " notifications skip the opening pause. An active session resumes automatically.",
+        16,
+        ink);
+    txt(
+        b,
+        "Android Accessibility reports app changes. Quiet Home uses package names to show limits"
+            + " over apps and return Home when you choose Leave. Timer totals stay on this phone."
+            + " No screen text or links are read.",
+        15,
+        muted);
+    if (!held) tile(b, "Make default", this::chooser);
+    else if (!on("strict"))
+      primary(
+          tile(
+              b,
+              "Enable strict mode",
+              () -> {
+                SessionAlarm.clear(this);
+                put("strict", "1");
+                put("active", "1");
+                registerApps();
+                close();
+                if (Focus.service == null)
+                  start(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                else focusSettings();
+              }));
+    else {
+      if (Focus.service == null)
+        primary(
+            tile(
+                b,
+                "Enable Quiet Home timers in Accessibility",
+                () -> start(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
+      if (!on("active"))
+        tile(
+            b,
+            "Enable launch rules",
+            () -> {
+              put("active", "1");
+              focusSettings();
+            });
+      tile(
+          b,
+          "Wait 15 seconds to extend  ·  " + state("friction"),
+          () -> {
+            flip("friction");
+            focusSettings();
+          });
+      tile(b, "Sessions & daily usage", this::balances);
+      tile(
+          b,
+          "Use elapsed reminders",
+          () -> {
+            put("strict", "");
+            Focus.home();
+            p.edit().remove("eligible").apply();
+            if (Focus.service != null) Focus.service.disableSelf();
+            focusSettings();
+          });
+    }
+    tile(
+        b,
+        "Erase foreground timers and usage",
+        () ->
+            menu(
+                "Erase all remaining sessions, cooldowns and usage totals?",
+                "Erase",
+                () -> {
+                  Focus.clear(this);
+                  focusSettings();
+                }));
+    present(b);
+  }
+
+  void balances() {
     Options o = new Options();
+    SharedPreferences d = Focus.data(this);
+    Set<String> seen = new HashSet<>();
+    for (String k : apps.keySet()) {
+      String id = pkg(k);
+      if (!visible(k)
+          || site(k)
+          || websites.containsKey(k)
+          || !seen.add(id)
+          || !d.contains("used" + id)) continue;
+      long used =
+          LocalDate.now().toString().equals(d.getString("day" + id, ""))
+              ? d.getLong("used" + id, 0)
+              : 0;
+      long left = d.getLong("left" + id, -1);
+      o.add(
+          label(k)
+              + "  ·  "
+              + used / 60000
+              + " min today"
+              + (left < 0 ? "" : "  ·  " + ((left + 59999) / 60000) + " min left"),
+          () ->
+              menu(
+                  "End this session and keep today's total?",
+                  "End session",
+                  () -> {
+                    d.edit().remove("left" + id).apply();
+                    balances();
+                  }));
+    }
+    o.showMenu("Foreground time");
+  }
+
+  void limitOption(Options o, String k, String key, String name) {
+    String pref = key + pkg(k);
+    o.add(
+        name + "  ·  " + (number(pref) == 0 ? "Off" : number(pref) + " min"),
+        () ->
+            minutes(
+                name + " in minutes",
+                number(pref) == 0 ? 15 : (int) number(pref),
+                1440,
+                n -> {
+                  put(pref, "" + n);
+                  rules(k);
+                }));
+    if (number(pref) > 0)
+      o.add(
+          "Remove " + name.toLowerCase(),
+          () -> {
+            put(pref, "");
+            rules(k);
+          });
+  }
+
+  class SettingsMenu extends Options {
+    Map<String, Options> groups = new LinkedHashMap<>();
+    List<String> keywords = new ArrayList<>();
+    String group = "", tags = "";
+
+    void section(String title, String hints) {
+      group = title;
+      tags = hints;
+    }
+
+    @Override
+    void add(String name, Runnable action) {
+      super.add(name, action);
+      keywords.add((name + " " + group + " " + tags).toLowerCase(Locale.ROOT));
+      groups.computeIfAbsent(group, key -> new Options()).add(name, action);
+    }
+
+    void display() {
+      LinearLayout b = panel("Settings");
+      EditText q = new EditText(Home.this);
+      q.setSingleLine();
+      q.setHint("Search settings");
+      q.setHintTextColor(muted);
+      q.setTextColor(ink);
+      q.setBackground(round(surface(), 20));
+      q.setPadding(dp(16), 0, dp(16), 0);
+      q.setMinHeight(dp(50));
+      b.addView(q);
+      LinearLayout results = box(false);
+      b.addView(results);
+      b.setFocusableInTouchMode(true);
+      b.requestFocus();
+      Consumer<String> render =
+          raw -> {
+            results.removeAllViews();
+            String query = raw.trim().toLowerCase(Locale.ROOT);
+            if (query.isEmpty()) {
+              groups.forEach(
+                  (title, options) ->
+                      tile(
+                          results,
+                          title + "    ›",
+                          () -> {
+                            close();
+                            if (options.names.size() == 1) options.ops.get(0).run();
+                            else options.showMenu(title);
+                          }));
+            } else {
+              for (int i = 0; i < names.size(); i++) {
+                int index = i;
+                if (keywords.get(i).contains(query))
+                  tile(
+                      results,
+                      names.get(i),
+                      () -> {
+                        close();
+                        ops.get(index).run();
+                      });
+              }
+              if (results.getChildCount() == 0) txt(results, "No matching settings", 16, muted);
+            }
+          };
+      q.addTextChangedListener(
+          new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int n, int c) {}
+
+            public void afterTextChanged(Editable s) {
+              render.accept(s.toString());
+            }
+
+            public void onTextChanged(CharSequence s, int a, int n, int c) {}
+          });
+      render.accept("");
+      present(b);
+    }
+  }
+
+  void settings() {
+    SettingsMenu o = new SettingsMenu();
+    o.section("Home & gestures", "launcher");
     o.add(held ? "Default Home  ·  Change" : "Preview  ·  Make default", this::chooser);
     o.add("Add to Home", () -> addHome(false));
+    o.section("Display & dial", "");
     o.add("Accent color  ·  " + hues[hue()], this::palette);
     o.add("Dial weather  ·  " + (get("coords").isEmpty() ? "Offline" : "Live"), weather::settings);
     o.add(
@@ -2591,9 +2901,13 @@ public class Home extends Activity {
             toast("Enable motion, clock and sunrise in Appearance");
           else morning(true);
         });
+    o.tags = "theme reduce motion text spacing landscape date";
     o.add("Appearance", () -> appearance(new HashMap<>()));
+    o.tags = "";
     o.add("Clock app", () -> chooseClock(false));
+    o.section("Home & gestures", "swipe");
     o.add("Gestures", this::shortcuts);
+    o.tags = "";
     o.add(
         "Auto-open keyboard  ·  " + state("keyboard"),
         () -> {
@@ -2621,8 +2935,18 @@ public class Home extends Activity {
                   });
           h.showMenu("Hidden here only · visible in Android");
         });
+    o.section("Shortcuts", "chrome web apps links website");
+    o.add("Shortcuts", () -> addHome(true));
+    o.section("Timers & focus", "accessibility override extension foreground usage");
+    o.add(
+        "Strict mode  ·  " + (Focus.ready() ? "On" : on("strict") ? "Setup" : "Off"),
+        this::focusSettings);
+    o.tags = "notification alarm session daily usage";
     o.add("Session timers", this::timerSettings);
+    if (on("strict")) o.add("Sessions & daily usage", this::balances);
+    o.tags = "";
     o.add("Today priority", this::today);
+    o.tags = "budget limit schedule cooldown block delay";
     o.add(
         "Launch rules  ·  "
             + (!held
@@ -2640,10 +2964,9 @@ public class Home extends Activity {
                   settings();
                 });
           for (String k : apps.keySet()) if (visible(k)) r.add(label(k), () -> rules(k));
-          r.showMenu(
-              "Only opens from Quiet Home are checked. Notifications, Recents and links bypass"
-                  + " rules.");
+          r.showMenu(Focus.ready() ? "Launch rules · Strict mode" : "Launch rules · Home only");
         });
+    o.tags = "";
     o.add(
         "Pause all interventions  ·  " + remaining("pause"),
         () ->
@@ -2656,13 +2979,14 @@ public class Home extends Activity {
                   else until("pause", new int[] {15, 60, 0, 0}[i]);
                   settings();
                 }));
+    o.section("System & help", "");
     o.add(
         "Device-wide color correction",
         () -> start(new Intent("android.settings.COLOR_CORRECTION_SETTINGS")));
     o.add("App updates · " + state("autoUpdate"), this::updates);
     o.add("Help & practice", this::help);
     o.add("Reset options", this::reset);
-    o.showMenu("Quiet Home");
+    o.display();
   }
 
   String[] appearanceKeys = {
@@ -2744,11 +3068,17 @@ public class Home extends Activity {
                   if (i == 0) put("hue", "");
                   if (i == 0) for (String k : appearanceKeys) put(k, "");
                   if (i == 1) put("today", "");
-                  if (i >= 2) SessionAlarm.clear(this);
+                  if (i >= 2) {
+                    SessionAlarm.clear(this);
+                    Focus.clear(this);
+                    put("strict", "");
+                    p.edit().remove("eligible").apply();
+                    if (Focus.service != null) Focus.service.disableSelf();
+                  }
                   if (i == 2)
                     for (String k : p.getAll().keySet())
                       if (k.matches(
-                          "(boot|elapsed)?(weekly|skip|block|delay|timed|intent|pause|essential).*"))
+                          "(boot|elapsed)?(weekly|skip|block|delay|timed|intent|pause|essential|cooldown|budget|friction).*"))
                         put(k, "");
                   if (i == 3) {
                     weather.clear();
@@ -2763,7 +3093,7 @@ public class Home extends Activity {
     Options o = new Options();
     o.add("Gestures", this::shortcuts);
     o.add(
-        "Web apps",
+        "Shortcuts",
         () ->
             menu(
                 "Set Quiet Home as default, then use Add to Home screen in Chrome. Shortcuts saved"
@@ -2791,8 +3121,8 @@ public class Home extends Activity {
         "Focus",
         () ->
             menu(
-                "Choose Quiet Home as default, then hold an app and select Launch rules. Only"
-                    + " launches from here are checked. Pause all in Settings.",
+                "Choose Quiet Home as default, then hold an app and select Launch rules. Enable"
+                    + " Strict mode under Timers & focus to check external opens too.",
                 "Done",
                 () -> {}));
     o.add("Recovery", this::chooser);

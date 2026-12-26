@@ -4,6 +4,34 @@ import java.time.LocalDateTime;
 
 class ScheduleTest {
   public static void main(String[] args) {
+    // A link has no launcher delay. It enters the same gate as a notification or Recents.
+    if (Schedule.gate(true, -1, false, 0, 0, 0) != Schedule.Gate.CHOOSE
+        || Schedule.gate(false, -1, false, 0, 0, 0) != Schedule.Gate.FREE)
+      throw new AssertionError("External entry");
+    long a = 600000, b = 120000;
+    a = Schedule.debit(a, 180000);
+    b = Schedule.debit(b, 90000);
+    if (a != 420000
+        || b != 30000
+        || Schedule.debit(a, 0) != a
+        || Schedule.gate(true, a, false, 0, 0, 0) != Schedule.Gate.RUN)
+      throw new AssertionError("Independent foreground balances");
+    if (Schedule.debit(-1, 100) != -1
+        || Schedule.debit(a, 500000) != 0
+        || Schedule.gate(true, 0, false, 0, 0, 0) != Schedule.Gate.EXPIRED)
+      throw new AssertionError("Expiry");
+    for (long balance : new long[] {-1, 0, 60000}) {
+      if (Schedule.gate(true, balance, true, 0, 0, 0) != Schedule.Gate.BLOCK
+          || Schedule.gate(true, balance, false, 60000, 60000, 0) != Schedule.Gate.BUDGET
+          || Schedule.gate(true, balance, true, 60000, 60000, 1) != Schedule.Gate.OVERRIDE
+          || Schedule.gate(true, balance, true, 60000, 60000, Schedule.debit(300000, 300000))
+              != Schedule.Gate.BLOCK)
+        throw new AssertionError("Block, cooldown, daily budget and temporary override");
+    }
+    if (Schedule.gate(false, -1, false, 1000, 1000, 0) != Schedule.Gate.BUDGET
+        || Schedule.gate(false, -1, false, 1000, 0, 0) != Schedule.Gate.FREE)
+      throw new AssertionError("Budget-only app");
+    System.out.println("Session gates, balances, limits and overrides passed");
     for (int i = 0; i < Sky.LOOP_MS; i++) {
       if (Sky.phase(i) != Sky.phase(i + Sky.LOOP_MS) || Sky.phase(i) != Sky.phase(i + 5000000000L))
         throw new AssertionError("Phase drift");

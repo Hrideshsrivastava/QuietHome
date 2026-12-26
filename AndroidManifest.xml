@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.quiethome.launcher" android:versionCode="11" android:versionName="0.5.2">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.quiethome.launcher" android:versionCode="12" android:versionName="0.6.0">
 <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35"/>
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
@@ -8,6 +8,10 @@
 <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
 <queries><intent><action android:name="android.media.action.STILL_IMAGE_CAMERA"/></intent><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent><intent><action android:name="android.intent.action.DIAL"/></intent><intent><action android:name="android.intent.action.SHOW_ALARMS"/></intent><intent><action android:name="android.settings.SETTINGS"/></intent></queries>
 <application android:usesCleartextTraffic="false" android:allowBackup="false" android:label="Quiet Home" android:icon="@drawable/quiet" android:theme="@android:style/Theme.Material.NoActionBar">
+<service android:name=".Focus" android:label="Quiet Home timers" android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+<intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+<meta-data android:name="android.accessibilityservice" android:resource="@xml/focus"/>
+</service>
 <receiver android:name=".SessionAlarm" android:exported="false"/>
 <service android:name=".Updates" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE"/>
 <receiver android:name=".Updates$Result" android:exported="false"/>

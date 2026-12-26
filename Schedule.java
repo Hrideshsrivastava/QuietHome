@@ -3,6 +3,30 @@ package app.quiethome.launcher;
 import java.time.*;
 
 final class Schedule {
+  enum Gate {
+    FREE,
+    RUN,
+    CHOOSE,
+    EXPIRED,
+    BLOCK,
+    BUDGET,
+    OVERRIDE
+  }
+
+  static Gate gate(
+      boolean timed, long remaining, boolean blocked, long budget, long used, long override) {
+    if (override > 0) return Gate.OVERRIDE;
+    if (blocked) return Gate.BLOCK;
+    if (budget > 0 && used >= budget) return Gate.BUDGET;
+    if (!timed) return Gate.FREE;
+    if (remaining < 0) return Gate.CHOOSE;
+    return remaining == 0 ? Gate.EXPIRED : Gate.RUN;
+  }
+
+  static long debit(long balance, long elapsed) {
+    return balance < 0 ? balance : Math.max(0, balance - Math.max(0, elapsed));
+  }
+
   static long extended(long left, int minutes) {
     return Math.max(0, left) + 60000L * minutes;
   }

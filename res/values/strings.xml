@@ -1,0 +1,3 @@
+<resources>
+    <string name="focus_info">Quiet Home uses app window changes to pause timers and show your chosen limits over apps. App identifiers and timer totals stay on this phone. It does not read screen content or links. Switch off here at any time.</string>
+</resources>
