@@ -1,4 +1,5 @@
-Quiet Home 0.6.2 • Android 14–16
+Quiet Home 0.6.3 • Android 14–16
 
-- Releasing a swipe now finishes opening All apps, Settings or Home. Pulling back still cancels.
-- The Home and Settings buttons stay at the edges without pushing search and the app list off-screen.
+- All apps centers names across the screen and keeps long titles on one line.
+- Identical names get a short, searchable hint such as Messages · Google or Messages · System. The drawer no longer appends package IDs.
+- Your custom names stay in place. Hints disappear when names are unique.

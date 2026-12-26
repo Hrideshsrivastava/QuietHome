@@ -1384,17 +1384,53 @@ public class Home extends Activity {
     return s.equals(query) ? 0 : s.startsWith(query) ? 1 : s.contains(query) ? 2 : 3;
   }
 
-  Set<String> duplicates = new HashSet<>();
+  final Map<String, String> drawerHints = new HashMap<>();
+
+  String sourceHint(String k) {
+    if (site(k)) return "Website";
+    if (websites.containsKey(k)) return "Shortcut";
+    if (Sky.webPackage(k)) return "Web app";
+    String id = pkg(k);
+    if (id.startsWith("com.google.")) return "Google";
+    if (id.startsWith("com.android.")) return "System";
+    if (id.startsWith("com.samsung.")) return "Samsung";
+    if (id.startsWith("com.microsoft.")) return "Microsoft";
+    if (id.startsWith("com.realme.")) return "realme";
+    return "App";
+  }
+
+  String drawerName(String k) {
+    String hint = drawerHints.get(k);
+    return hint == null ? label(k) : label(k) + " · " + hint;
+  }
 
   void filter() {
     results.clear();
-    duplicates.clear();
-    Set<String> names = new HashSet<>();
+    drawerHints.clear();
+    Map<String, List<String>> groups = new HashMap<>();
+    for (String k : apps.keySet())
+      if (visible(k))
+        groups
+            .computeIfAbsent(label(k).trim().toLowerCase(Locale.ROOT), name -> new ArrayList<>())
+            .add(k);
+    // Resolve duplicates before search so filtering never changes a row's identity.
+    for (List<String> group : groups.values()) {
+      if (group.size() < 2) continue;
+      Collections.sort(group);
+      Map<String, Integer> counts = new HashMap<>();
+      for (String k : group) counts.merge(sourceHint(k), 1, Integer::sum);
+      Map<String, Integer> seen = new HashMap<>();
+      for (String k : group) {
+        String hint = sourceHint(k);
+        if (counts.get(hint) > 1) hint += " " + seen.merge(hint, 1, Integer::sum);
+        drawerHints.put(k, hint);
+      }
+    }
     Map<String, Integer> ranks = new HashMap<>();
     for (String k : apps.keySet())
       if (visible(k)) {
-        if (!names.add(label(k))) duplicates.add(label(k));
         int r = Math.min(rank(label(k)), rank(apps.get(k)));
+        if (drawerHints.containsKey(k)) r = Math.min(r, rank(drawerName(k)));
         if (site(k)) {
           r = Math.min(r, rank(Uri.parse(get("url" + k)).getHost()));
           if (!get("original" + k).isEmpty()) r = Math.min(r, rank(get("original" + k)));
@@ -1406,7 +1442,9 @@ public class Home extends Activity {
       }
     Collator coll = Collator.getInstance();
     results.sort(
-        Comparator.comparingInt((String k) -> ranks.get(k)).thenComparing(this::label, coll));
+        Comparator.comparingInt((String k) -> ranks.get(k))
+            .thenComparing(this::label, coll)
+            .thenComparing(this::drawerName, coll));
     for (String k : items("folders")) if (rank(label(k)) < 3) results.add(0, k);
     ((BaseAdapter) list.getAdapter()).notifyDataSetChanged();
     list.setSelection(0);
@@ -1414,22 +1452,33 @@ public class Home extends Activity {
 
   void bind(LinearLayout row, String k) {
     if (row.getChildCount() == 0) {
-      button(row, "", size, ink, () -> {});
+      TextView name = button(row, "", size, ink, () -> {});
+      // Match the trailing action width while keeping the whole leading area tappable.
+      name.setPaddingRelative(dp(54), 0, dp(6), 0);
+      name.setSingleLine();
+      name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
       TextView more = new TextView(this);
       style(more, "•••", 12, muted);
       more.setGravity(17);
       row.addView(more, dp(48), -2);
     }
     TextView t = (TextView) row.getChildAt(0), m = (TextView) row.getChildAt(1);
-    t.setText(
-        (folder(k) ? "◇  " : "")
-            + label(k)
-            + (duplicates.contains(label(k))
-                ? "\n"
-                    + (websites.containsKey(k)
-                        ? "Shortcut"
-                        : pkg(k).contains(".webapk.") ? "Web app" : pkg(k))
-                : ""));
+    String title = drawerName(k);
+    SpannableString display = new SpannableString((folder(k) ? "◇  " : "") + title);
+    if (drawerHints.containsKey(k)) {
+      int start = label(k).length();
+      display.setSpan(
+          new android.text.style.RelativeSizeSpan(.74f),
+          start,
+          display.length(),
+          Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+      display.setSpan(
+          new android.text.style.ForegroundColorSpan(muted),
+          start,
+          display.length(),
+          Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+    t.setText(display);
     t.setTextSize(size);
     t.setTypeface(Typeface.create("sans-serif-light", 0));
     t.setTextColor(folder(k) ? accent : ink);
@@ -1439,7 +1488,7 @@ public class Home extends Activity {
           actions(k);
           return true;
         });
-    m.setContentDescription("Actions for " + label(k));
+    m.setContentDescription("Actions for " + title);
     m.setFocusable(true);
     m.setOnClickListener(v -> actions(k));
   }
