@@ -109,9 +109,9 @@ public class Home extends Activity {
         get("theme").equals("Paper")
             || (get("theme").equals("System")
                 && (getResources().getConfiguration().uiMode & 48) == 16);
-    bg = light ? 0xfff8f5ec : get("theme").equals("Black") ? Color.BLACK : 0xff121414;
+    bg = light ? 0xfff8f5ec : get("theme").equals("Black") ? Color.BLACK : 0xff0d0f10;
     ink = light ? 0xff20231f : 0xfff6f2e9;
-    accent = light ? 0xff994021 : 0xffffae80;
+    accent = colorAt(hue());
     muted = light ? 0xff595d55 : 0xffadb3ae;
     align = on("right") ? Gravity.RIGHT : on("middle") ? 1 : Gravity.LEFT;
     size = on("large") ? 25 : 20;
@@ -144,6 +144,7 @@ public class Home extends Activity {
             });
     held = isHome();
     show(false);
+    requestPin(getIntent());
     IntentFilter changes = new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
     changes.addAction(Intent.ACTION_PACKAGE_REMOVED);
     changes.addAction(Intent.ACTION_PACKAGE_CHANGED);
@@ -152,12 +153,22 @@ public class Home extends Activity {
     IntentFilter dates = new IntentFilter(Intent.ACTION_DATE_CHANGED);
     dates.addAction(Intent.ACTION_TIMEZONE_CHANGED);
     dates.addAction(Intent.ACTION_TIME_CHANGED);
+    dates.addAction(Intent.ACTION_USER_PRESENT);
+    dates.addAction(Intent.ACTION_BATTERY_CHANGED);
     registerReceiver(events, dates, RECEIVER_NOT_EXPORTED);
   }
 
   final BroadcastReceiver events =
       new BroadcastReceiver() {
         public void onReceive(Context c, Intent i) {
+          if (Intent.ACTION_BATTERY_CHANGED.equals(i.getAction())) {
+            if (dial != null) dial.battery(i);
+            return;
+          }
+          if (Intent.ACTION_USER_PRESENT.equals(i.getAction())) {
+            morning(false);
+            return;
+          }
           if (live) refresh();
         }
       };
@@ -192,6 +203,7 @@ public class Home extends Activity {
     super.onNewIntent(i);
     close();
     show(false);
+    requestPin(i);
   }
 
   protected void onPause() {
@@ -207,13 +219,84 @@ public class Home extends Activity {
     held = isHome();
     if (!held && on("active")) put("active", "");
     if (held && !on("seen")) {
+      show(false);
       put("seen", "1");
       put("active", "1");
     }
     refresh();
   }
 
+  String webName(ResolveInfo r, PackageManager pm) {
+    ActivityInfo a = r.activityInfo;
+    String raw = r.loadLabel(pm).toString().trim();
+    if (!a.packageName.startsWith("org.chromium.webapk.") && !a.packageName.contains(".webapk."))
+      return raw;
+    String title = a.applicationInfo.loadLabel(pm).toString().trim();
+    if (!title.isEmpty()
+        && !title.equals(a.packageName)
+        && !title.equalsIgnoreCase("Chrome")
+        && !title.equalsIgnoreCase("WebAPK")) return title;
+    try {
+      Bundle meta = pm.getApplicationInfo(a.packageName, PackageManager.GET_META_DATA).metaData;
+      if (meta != null) {
+        for (String key :
+            new String[] {
+              "org.chromium.webapk.shell_apk.name", "org.chromium.webapk.shell_apk.shortName"
+            }) {
+          String s = meta.getString(key);
+          if (s != null && !s.trim().isEmpty()) return s.trim();
+        }
+        String url = meta.getString("org.chromium.webapk.shell_apk.startUrl");
+        if (url != null && Uri.parse(url).getHost() != null) return Uri.parse(url).getHost();
+      }
+    } catch (Exception ignored) {
+    }
+    return raw.startsWith("org.chromium.webapk.") ? "Web app" : raw;
+  }
+
+  String shortcutKey(ShortcutInfo info) {
+    return info.getPackage()
+        + "/@"
+        + android.util.Base64.encodeToString(
+            info.getId().getBytes(java.nio.charset.StandardCharsets.UTF_8), 10);
+  }
+
+  Map<String, ShortcutInfo> websites = new HashMap<>();
+
+  void requestPin(Intent i) {
+    if (!LauncherApps.ACTION_CONFIRM_PIN_SHORTCUT.equals(i.getAction()) || !isHome()) return;
+    try {
+      LauncherApps.PinItemRequest request =
+          getSystemService(LauncherApps.class).getPinItemRequest(i);
+      if (request == null || !request.isValid()) return;
+      ShortcutInfo item = request.getShortcutInfo();
+      if (item == null || !android.os.Process.myUserHandle().equals(item.getUserHandle())) return;
+      String k = shortcutKey(item);
+      menu(
+          "Add " + item.getShortLabel() + " to Home?\n" + item.getPackage(),
+          "Add to Home",
+          () -> {
+            try {
+              if (!request.accept()) {
+                toast("Shortcut expired");
+                return;
+              }
+              ArrayList<String> a = pins();
+              if (!a.contains(k)) a.add(k);
+              save("pins", a);
+              put("hidden" + k, "");
+              refresh();
+            } catch (Exception ex) {
+              toast("Unable to add shortcut");
+            }
+          });
+    } catch (Exception ignored) {
+      toast("Shortcut unavailable");
+    }
+  }
+
   void refresh() {
+    boolean expired = !get("today").isEmpty() && !get("day").equals(LocalDate.now().toString());
     if (!get("today").isEmpty() && !get("day").equals(LocalDate.now().toString())) put("today", "");
     int id = ++generation;
     new Thread(
@@ -239,49 +322,289 @@ public class Home extends Activity {
                 ActivityInfo a = r.activityInfo;
                 if (a.packageName.equals(getPackageName()) || !a.exported) continue;
                 String k = new ComponentName(a.packageName, a.name).flattenToString();
-                found.put(k, r.loadLabel(pm).toString());
+                found.put(k, webName(r, pm));
                 if (a.packageName.contains("permissioncontroller")
                     || a.packageName.contains("deskclock")) protect.add(a.packageName);
+              }
+              Map<String, ShortcutInfo> shortcuts = new HashMap<>();
+              try {
+                LauncherApps la = getSystemService(LauncherApps.class);
+                if (la.hasShortcutHostPermission()) {
+                  List<ShortcutInfo> pinned =
+                      la.getShortcuts(
+                          new LauncherApps.ShortcutQuery()
+                              .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED),
+                          android.os.Process.myUserHandle());
+                  if (pinned != null)
+                    for (ShortcutInfo item : pinned)
+                      if (item.isEnabled()) {
+                        String key = shortcutKey(item);
+                        shortcuts.put(key, item);
+                        CharSequence name = item.getShortLabel();
+                        if (TextUtils.isEmpty(name)) name = item.getLongLabel();
+                        found.put(key, TextUtils.isEmpty(name) ? "Web shortcut" : name.toString());
+                      }
+                }
+              } catch (RuntimeException ignored) {
               }
               runOnUiThread(
                   () -> {
                     if (id != generation || isDestroyed()) return;
                     safe = protect;
+                    websites = shortcuts;
                     boolean changed = !apps.equals(found);
                     apps = found;
                     if (!live) return;
-                    if (!drawer && (dialog == null || !dialog.isShowing())) show(false);
+                    if (!drawer && (changed || expired)) show(false);
                     else if (drawer && changed) filter();
                   });
             })
         .start();
   }
 
+  boolean motion() {
+    return !on("still") && android.animation.ValueAnimator.areAnimatorsEnabled();
+  }
+
+  Dial dial;
+  long dawnStart = -10000;
+  boolean tracking, canUp, canDown;
+  String direction = "";
+
   public boolean dispatchTouchEvent(MotionEvent e) {
-    if (e.getAction() == 0) {
+    int a = e.getActionMasked();
+    if (a == MotionEvent.ACTION_DOWN) {
+      tracking = true;
       x = e.getX();
       y = e.getY();
-    }
-    if (e.getAction() == 1) {
-      float dx = e.getX() - x, dy = e.getY() - y;
-      boolean side =
-          Math.abs(dx) > dp(70) && Math.abs(dx) > 2 * Math.abs(dy) && (drawer ? dx > 0 : dx < 0);
-      String key = dy < 0 ? "Up" : "Down";
-      boolean vert =
-          !drawer
-              && Math.abs(dy) > dp(85)
-              && Math.abs(dy) > 2 * Math.abs(dx)
-              && !get(key).isEmpty()
-              && !scroll.canScrollVertically(dy < 0 ? 1 : -1);
-      if (side || vert) {
-        e.setAction(3);
-        super.dispatchTouchEvent(e);
-        if (side) show(!drawer);
-        else shortcut(key);
-        return true;
+      direction = "";
+      canUp = canDown = false;
+      if (!drawer) {
+        boolean base = y > root.getHeight() - root.getPaddingBottom() - dp(94);
+        canUp = base || !scroll.canScrollVertically(1);
+        canDown = base || !scroll.canScrollVertically(-1);
       }
     }
-    return super.dispatchTouchEvent(e);
+    if (a == MotionEvent.ACTION_CANCEL || a == MotionEvent.ACTION_POINTER_DOWN) {
+      tracking = false;
+      if (!direction.isEmpty()) settle();
+    }
+    if (tracking && (a == 1 || a == 2)) {
+      float dx = e.getX() - x, dy = e.getY() - y;
+      String key =
+          Schedule.swipe(
+              dx / getResources().getDisplayMetrics().density,
+              dy / getResources().getDisplayMetrics().density,
+              drawer,
+              canUp,
+              canDown);
+      if (!key.isEmpty() && !key.equals("Drawer") && !key.equals("Back") && get(key).equals("None"))
+        key = "";
+      if (direction.isEmpty() && !key.isEmpty()) {
+        direction = key;
+        MotionEvent cancel = MotionEvent.obtain(e);
+        cancel.setAction(MotionEvent.ACTION_CANCEL);
+        super.dispatchTouchEvent(cancel);
+        cancel.recycle();
+      }
+      if (!direction.isEmpty()) {
+        if (a == 2 && motion()) {
+          body.animate().cancel();
+          boolean horiz =
+              direction.equals("Drawer")
+                  || direction.equals("Back")
+                  || direction.equals("SwipeRight");
+          body.setTranslationX(horiz ? dx * .16f : 0);
+          body.setTranslationY(horiz ? 0 : dy * .16f);
+          body.setAlpha(.90f);
+        }
+        if (a == 1) {
+          tracking = false;
+          settle();
+          if (direction.equals(key)) {
+            if (key.equals("Drawer") || key.equals("Back")) show(!drawer);
+            else if (valid(key)) shortcut(key);
+            else pickGesture(key);
+          }
+        }
+        return true;
+      }
+      if (a == 1) tracking = false;
+    }
+    boolean handled = super.dispatchTouchEvent(e);
+    return handled || tracking;
+  }
+
+  void settle() {
+    if (body != null)
+      body.animate()
+          .translationX(0)
+          .translationY(0)
+          .alpha(1)
+          .setDuration(motion() ? 175 : 0)
+          .start();
+  }
+
+  void morning(boolean preview) {
+    if (drawer || dial == null || !live || !motion() || on("plain")) return;
+    LocalDateTime t = LocalDateTime.now();
+    String day = t.toLocalDate().toString();
+    if (!preview) {
+      if (!hasWindowFocus()
+          || getSystemService(KeyguardManager.class).isKeyguardLocked()
+          || t.getHour() < 4
+          || t.getHour() >= 12
+          || day.equals(get("dawn"))) return;
+      put("dawn", day);
+    }
+    dawnStart = now();
+    dial.invalidate();
+  }
+
+  public void onWindowFocusChanged(boolean f) {
+    super.onWindowFocusChanged(f);
+    if (f && p != null) morning(false);
+  }
+
+  class Dial extends View {
+    Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+    Path path = new Path();
+    int battery = -1;
+    Shader glow =
+        new RadialGradient(
+            0,
+            0,
+            88,
+            new int[] {
+              (accent & 0xffffff) | 0xca000000, (accent & 0xffffff) | 0x55000000, accent & 0xffffff
+            },
+            new float[] {0, .48f, 1},
+            Shader.TileMode.CLAMP);
+
+    Dial() {
+      super(Home.this);
+      setFocusable(true);
+      setOnClickListener(v -> start(new Intent(AlarmClock.ACTION_SHOW_ALARMS)));
+      setOnLongClickListener(
+          v -> {
+            shortcuts();
+            return true;
+          });
+    }
+
+    void battery(Intent intent) {
+      int n = intent == null ? -1 : intent.getIntExtra("level", -1),
+          scale = intent == null ? 0 : intent.getIntExtra("scale", 100);
+      battery = n < 0 || scale <= 0 ? -1 : Math.min(100, Math.round(100f * n / scale));
+      setContentDescription(
+          battery < 0 ? "Open alarms" : "Battery " + battery + " percent. Open alarms");
+      invalidate();
+    }
+
+    protected void onDraw(Canvas c) {
+      super.onDraw(c);
+      float r = Math.min(getWidth(), getHeight()) / 2f;
+      c.translate(getWidth() / 2f, getHeight() / 2f);
+      c.scale(r / 128, r / 128);
+      float f = motion() ? Math.min(1, (now() - dawnStart) / 3400f) : 1;
+      if (f < 1) postInvalidateOnAnimation();
+      float phase = f * f * (3 - 2 * f);
+      pen.setStyle(Paint.Style.FILL);
+      if (!on("plain")) {
+        c.save();
+        path.reset();
+        path.addCircle(0, 0, 123, Path.Direction.CW);
+        c.clipPath(path);
+        c.save();
+        c.translate(0, 88 - 42 * phase);
+        pen.setShader(glow);
+        pen.setColor(Color.WHITE);
+        c.drawCircle(0, 0, 88, pen);
+        pen.setShader(null);
+        pen.setColor(accent);
+        c.drawCircle(0, 0, 17, pen);
+        c.restore();
+        for (int j = 0; j < 3; j++) {
+          path.reset();
+          float h = 60 + j * 13;
+          for (int i = -128; i <= 128; i += 2) {
+            float yy =
+                h
+                    + (float)
+                        (8 * Math.sin(i * .032 + j * 2.1 + phase * .28)
+                            + 3 * Math.cos(i * .058 + j));
+            if (i == -128) path.moveTo(i, yy);
+            else path.lineTo(i, yy);
+          }
+          path.lineTo(128, 130);
+          path.lineTo(-128, 130);
+          path.close();
+          pen.setColor(
+              (Integer)
+                  new android.animation.ArgbEvaluator()
+                      .evaluate(
+                          j == 0 ? .29f : j == 1 ? .60f : .94f,
+                          (Integer)
+                              new android.animation.ArgbEvaluator().evaluate(.52f, accent, bg),
+                          bg));
+          c.drawPath(path, pen);
+        }
+        c.restore();
+      }
+      pen.setStrokeCap(Paint.Cap.ROUND);
+      pen.setStyle(Paint.Style.STROKE);
+      pen.setStrokeWidth(3.6f);
+      pen.setColor((ink & 0xffffff) | 0x33000000);
+      c.drawCircle(0, 0, 124, pen);
+      if (battery > 0) {
+        pen.setColor(accent);
+        c.drawArc(-124, -124, 124, 124, -90, 3.6f * battery, false, pen);
+      }
+      pen.setStrokeWidth(.8f);
+      for (int i = 0; i < 60; i++) {
+        pen.setColor((ink & 0xffffff) | (i % 5 == 0 ? 0x99000000 : 0x44000000));
+        c.drawLine(0, -113, 0, i % 5 == 0 ? -105 : -110, pen);
+        c.rotate(6);
+      }
+      pen.setStyle(Paint.Style.FILL);
+      pen.setTextSize(15);
+      pen.setTextAlign(Paint.Align.CENTER);
+      pen.setColor(ink);
+      if (battery >= 0) c.drawText(battery + "%", 0, -65, pen);
+    }
+  }
+
+  void face(LinearLayout page) {
+    int side =
+        dp(
+            Math.min(
+                270, Math.max(180, getResources().getConfiguration().screenWidthDp * 67 / 100)));
+    FrameLayout frame = new FrameLayout(this);
+    page.addView(frame, new LinearLayout.LayoutParams(-1, side));
+    dial = new Dial();
+    frame.addView(dial, -1, -1);
+    dial.battery(registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED)));
+    TextClock t = new TextClock(this);
+    t.setFormat12Hour("h:mm a");
+    t.setFormat24Hour("HH:mm");
+    t.setTextColor(ink);
+    t.setGravity(17);
+    t.setTypeface(Typeface.create("sans-serif-light", 0));
+    t.setLetterSpacing(-.045f);
+    t.setSingleLine();
+    t.setAutoSizeTextTypeUniformWithConfiguration(14, 60, 1, 2);
+    FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(side * 75 / 100, side / 3, 17);
+    t.setTranslationY(-side * .09f);
+    frame.addView(t, lp);
+    dial.setContentDescription("Battery " + dial.battery + " percent. Open alarms");
+    t.setFocusable(true);
+    t.setOnClickListener(v -> start(new Intent(AlarmClock.ACTION_SHOW_ALARMS)));
+    t.setOnLongClickListener(
+        v -> {
+          shortcuts();
+          return true;
+        });
+    frame.post(() -> morning(false));
   }
 
   ScrollView scroll;
@@ -313,6 +636,7 @@ public class Home extends Activity {
       return;
     }
     scroll = new ScrollView(this);
+    scroll.setVerticalScrollBarEnabled(false);
     scroll.setFillViewport(true);
     flex(body, scroll);
     LinearLayout page = box(false);
@@ -334,87 +658,68 @@ public class Home extends Activity {
       button(row, "Try demo", 14, muted, this::demo);
     }
     page.addView(new View(this), -1, dp(18));
-    if (!on("noClock")) clock(page, true);
-    if (!on("noDate")) clock(page, false);
-    if (!on("plain") && !on("noClock")) page.addView(new Horizon(), -1, dp(92));
+    dial = null;
+    if (!on("noClock")) face(page);
+    if (!on("noDate")) date(page);
+
     if (get("day").equals(LocalDate.now().toString()) && !get("today").isEmpty())
       button(page, get("today"), 17, accent, this::today);
     flex(page, new View(this));
-    for (String k : pins()) if (visible(k)) entry(page, k, true);
+    int count = 0;
+    for (String k : pins())
+      if (visible(k)) {
+        entry(page, k, true);
+        if (change && motion() && count < 6) {
+          View row = page.getChildAt(page.getChildCount() - 1);
+          row.setTranslationY(dp(14));
+          row.setAlpha(.2f);
+          row.animate().alpha(1).translationY(0).setStartDelay(count * 30).setDuration(240).start();
+        }
+        count++;
+      }
     page.addView(new View(this), -1, dp(24));
     LinearLayout bar = box(true);
     body.addView(bar);
-    for (String key : new String[] {"Left", "Apps", "Right"}) {
-      if (key.equals("Apps")) button(bar, "All apps  ↗", 15, accent, () -> show(true));
-      else if (valid(key)) button(bar, label(get(key)), 14, muted, () -> shortcut(key));
-      else flex(bar, new View(this));
+    corner(bar, true);
+    View space = new View(this);
+    flex(bar, space);
+    space.getLayoutParams().height = dp(54);
+    space.setContentDescription("Open all apps");
+    space.setFocusable(true);
+    space.setOnClickListener(v -> show(true));
+    space.setOnLongClickListener(
+        v -> {
+          settings();
+          return true;
+        });
+    corner(bar, false);
+    if (!on("swipeTip")) {
+      put("swipeTip", "1");
+      root.postDelayed(
+          () -> {
+            if (live && !drawer) toast("Swipe left for apps · Hold the clock for gestures");
+          },
+          1200);
     }
   }
 
-  class Horizon extends View {
-    Paint pen = new Paint(3);
-    Path path = new Path();
-    float phase;
-
-    Horizon() {
-      super(Home.this);
-      if (!on("still") && android.animation.ValueAnimator.areAnimatorsEnabled()) {
-        android.animation.ValueAnimator a = android.animation.ValueAnimator.ofFloat(0, 1);
-        a.setDuration(1200);
-        a.addUpdateListener(
-            v -> {
-              phase = v.getAnimatedFraction();
-              invalidate();
-            });
-        a.start();
-      } else phase = 1;
-    }
-
-    protected void onDraw(Canvas c) {
-      float w = getWidth(), h = getHeight(), cx = w * (align == 5 ? .26f : .74f);
-      pen.setStyle(Paint.Style.FILL);
-      pen.setColor(accent);
-      c.drawCircle(cx, h * (.55f - .21f * phase), h * .21f, pen);
-      pen.setStrokeWidth(dp(1));
-      pen.setStyle(Paint.Style.STROKE);
-      for (int j = 0; j < 12; j++) {
-        path.reset();
-        pen.setAlpha(200 - j * 14);
-        for (int i = 0; i <= 100; i++) {
-          float u = i * .01f,
-              v =
-                  h
-                      * (.55f
-                          + j * .033f
-                          + .092f * (float) Math.sin(u * 6 + j * .17 + phase)
-                          + .05f * (float) Math.sin(u * 11 - phase));
-          if (i == 0) path.moveTo(0, v);
-          else path.lineTo(u * w, v);
-        }
-        c.drawPath(path, pen);
-      }
-    }
-  }
-
-  void clock(LinearLayout page, boolean time) {
+  void date(LinearLayout page) {
     TextClock t = new TextClock(this);
-    style(t, "", time ? 68 : 19, time ? ink : muted);
+    style(t, "", 18, ink);
+    String pattern =
+        android.text.format.DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEMMMMd");
+    t.setFormat12Hour(pattern);
+    t.setFormat24Hour(pattern);
+    t.setGravity(17);
     t.setTypeface(Typeface.create("sans-serif-light", 0));
-    t.setLetterSpacing(time ? -.055f : 0);
-    t.setFormat12Hour(time ? "h:mm a" : "EEEE, MMMM d");
-    t.setFormat24Hour(time ? "HH:mm" : "EEEE, MMMM d");
-    t.setAutoSizeTextTypeUniformWithConfiguration(14, time ? 72 : 19, 1, 2);
-    t.setSingleLine();
     t.setFocusable(true);
     t.setOnClickListener(
         v ->
             start(
-                time
-                    ? new Intent(AlarmClock.ACTION_SHOW_ALARMS)
-                    : new Intent(
-                        Intent.ACTION_VIEW,
-                        Uri.parse(
-                            "content://com.android.calendar/time/" + System.currentTimeMillis()))));
+                new Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse(
+                        "content://com.android.calendar/time/" + System.currentTimeMillis()))));
     page.addView(t);
   }
 
@@ -483,7 +788,9 @@ public class Home extends Activity {
     search.setTextColor(ink);
     search.setHintTextColor(muted);
     search.setMinHeight(dp(56));
-    search.setBackgroundTintList(android.content.res.ColorStateList.valueOf(accent));
+    search.setBackground(round(surface(), 22));
+    search.setPadding(dp(18), 0, dp(18), 0);
+    if (getResources().getConfiguration().screenHeightDp > 540) txt(body, "All apps", 32, ink);
     body.addView(search);
     list = new ListView(this);
     list.setDivider(null);
@@ -504,9 +811,22 @@ public class Home extends Activity {
           }
 
           public View getView(int n, View recycled, ViewGroup parent) {
-            LinearLayout row = recycled == null ? box(true) : (LinearLayout) recycled;
-            bind(row, results.get(n), false);
-            return row;
+            LinearLayout group = recycled == null ? box(false) : (LinearLayout) recycled;
+            if (recycled == null) {
+              txt(group, "", 13, accent);
+              group.addView(box(true));
+            }
+            TextView header = (TextView) group.getChildAt(0);
+            String k = results.get(n), initial = initial(k);
+            header.setText(initial);
+            header.setVisibility(
+                query.isEmpty() && (n == 0 || !initial.equals(initial(results.get(n - 1))))
+                    ? 0
+                    : 8);
+            LinearLayout row = (LinearLayout) group.getChildAt(1);
+            bind(row, k, false);
+            row.setBackground(folder(k) ? round(surface(), 18) : null);
+            return group;
           }
         });
     search.addTextChangedListener(
@@ -531,6 +851,13 @@ public class Home extends Activity {
     list.setEmptyView(empty);
     if (on("keyboard")) focus();
     filter();
+  }
+
+  String initial(String k) {
+    if (folder(k)) return "FOLDERS";
+    String s = label(k).trim();
+    if (s.isEmpty() || !Character.isLetter(s.codePointAt(0))) return "#";
+    return s.substring(0, s.offsetByCodePoints(0, 1)).toUpperCase();
   }
 
   int rank(String s) {
@@ -572,14 +899,22 @@ public class Home extends Activity {
     if (row.getChildCount() == 0) {
       button(row, "", size, ink, () -> {});
       TextView more = new TextView(this);
-      style(more, "•••", 13, muted);
+      style(more, pin ? "•" : "•••", pin ? 19 : 12, pin ? (muted & 0xffffff) | 0x99000000 : muted);
       more.setGravity(17);
       row.addView(more, dp(48), -2);
     }
     TextView t = (TextView) row.getChildAt(0), m = (TextView) row.getChildAt(1);
     t.setText(
-        (folder(k) ? "◇  " : "") + label(k) + (duplicates.contains(label(k)) ? "\n" + k : ""));
+        (folder(k) ? "◇  " : "")
+            + label(k)
+            + (duplicates.contains(label(k))
+                ? "\n"
+                    + (websites.containsKey(k)
+                        ? "Shortcut"
+                        : pkg(k).contains(".webapk.") ? "Web app" : pkg(k))
+                : ""));
     t.setTextSize(pin ? size + 6 : size);
+    t.setTypeface(Typeface.create("sans-serif-light", 0));
     t.setTextColor(folder(k) ? accent : ink);
     t.setOnClickListener(v -> open(k));
     t.setOnLongClickListener(
@@ -624,12 +959,262 @@ public class Home extends Activity {
     return new AlertDialog.Builder(this, bg == 0xfff8f5ec ? 5 : 4).setTitle(title);
   }
 
+  int surface() {
+    return bg == 0xfff8f5ec ? 0xffeae6dc : 0xff202224;
+  }
+
+  GradientDrawable round(int color, int radius) {
+    GradientDrawable d = new GradientDrawable();
+    d.setCornerRadius(dp(radius));
+    d.setColor(color);
+    return d;
+  }
+
+  TextView txt(LinearLayout b, String title, int z, int c) {
+    TextView t = new TextView(this);
+    t.setText(title);
+    t.setTextSize(z);
+    t.setTextColor(c);
+    t.setPadding(dp(5), dp(10), dp(5), dp(10));
+    t.setTypeface(Typeface.create(z >= 23 ? "sans-serif-light" : "sans-serif", 0));
+    b.addView(t);
+    return t;
+  }
+
+  TextView tile(LinearLayout b, String s, Runnable action) {
+    TextView t = button(b, s, 17, ink, action);
+    t.setPadding(dp(16), dp(14), dp(16), dp(14));
+    t.setGravity(16 | 3);
+    t.setBackground(
+        new RippleDrawable(
+            android.content.res.ColorStateList.valueOf((accent & 0xffffff) | 0x44000000),
+            round(surface(), 17),
+            null));
+    ((LinearLayout.LayoutParams) t.getLayoutParams()).topMargin = dp(6);
+    return t;
+  }
+
+  void primary(TextView t) {
+    t.setTextColor(bg);
+    t.setGravity(17);
+    t.setBackground(round(accent, 30));
+  }
+
+  LinearLayout panel(String title) {
+    close();
+    LinearLayout b = box(false);
+    b.setGravity(Gravity.TOP);
+    b.setPadding(dp(18), dp(12), dp(18), dp(20));
+    txt(b, title, title.length() > 42 ? 18 : 29, ink);
+    return b;
+  }
+
+  void present(LinearLayout b) {
+    ScrollView sc = new ScrollView(this);
+    sc.addView(b);
+    dialog = new AlertDialog.Builder(this, bg == 0xfff8f5ec ? 5 : 4).setView(sc).create();
+    Window w = dialog.getWindow();
+    w.setBackgroundDrawable(round(bg, 24));
+    w.setGravity(Gravity.BOTTOM);
+    w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    dialog.show();
+    w.setLayout(-1, -2);
+    if (motion()) {
+      sc.setAlpha(.4f);
+      sc.setTranslationY(dp(22));
+      sc.animate().translationY(0).alpha(1).setDuration(230).start();
+    }
+  }
+
   void choose(String title, List<String> values, Consumer<Integer> act) {
-    dialog =
-        builder(title)
-            .setItems(values.toArray(new String[0]), (d, i) -> act.accept(i))
-            .setNegativeButton("Cancel", null)
-            .show();
+    LinearLayout b = panel(title);
+    boolean settings = title.equals("Quiet Home");
+    if (values.isEmpty()) txt(b, "Nothing here yet", 16, muted);
+    if (values.size() > 24) {
+      EditText q = new EditText(this);
+      q.setTextColor(ink);
+      q.setHintTextColor(muted);
+      q.setHint("Find an app");
+      q.setSingleLine();
+      b.addView(q);
+      q.addTextChangedListener(
+          new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int n, int c) {}
+
+            public void afterTextChanged(Editable s) {}
+
+            public void onTextChanged(CharSequence s, int a, int n, int c) {
+              for (int i = 0; i < values.size(); i++)
+                b.getChildAt(i + 2)
+                    .setVisibility(
+                        values.get(i).toLowerCase().contains(s.toString().trim().toLowerCase())
+                            ? 0
+                            : 8);
+            }
+          });
+    }
+    for (int i = 0; i < values.size(); i++) {
+      int index = i;
+      String v = values.get(i);
+      if (settings && (i == 0 || v.equals("Hidden apps") || v.startsWith("Device-wide")))
+        txt(b, i == 0 ? "HOME" : v.equals("Hidden apps") ? "FOCUS" : "SYSTEM", 12, accent)
+            .setLetterSpacing(.14f);
+      Runnable select =
+          () -> {
+            close();
+            act.accept(index);
+          };
+      TextView t = values.size() > 24 ? button(b, v, 17, ink, select) : tile(b, v, select);
+      if (index == 0 && v.equals("Pin to Home")) primary(t);
+    }
+    button(b, "Close", 16, muted, this::close).setGravity(17);
+    present(b);
+  }
+
+  String[] gestures = {"SwipeRight", "Up", "Down"};
+
+  String gestureLabel(String k) {
+    return k.equals("SwipeRight")
+        ? "→    Swipe right"
+        : k.equals("Up") ? "↑    Swipe up" : "↓    Swipe down";
+  }
+
+  void assign(String app) {
+    Options o = new Options();
+    for (String k : gestures)
+      o.add(
+          gestureLabel(k),
+          () -> {
+            put(k, app);
+            show(false);
+            toast(gestureLabel(k) + " for " + label(app));
+          });
+    o.showMenu(label(app));
+  }
+
+  void pickGesture(String k) {
+    Options o = new Options();
+    o.add(
+        "No action",
+        () -> {
+          put(k, "None");
+          shortcuts();
+        });
+    o.add(
+        "Search apps",
+        () -> {
+          put(k, "Search");
+          shortcuts();
+        });
+    ArrayList<String> a = new ArrayList<>(apps.keySet());
+    a.sort(Comparator.comparing(this::label, Collator.getInstance()));
+    for (String app : a)
+      if (visible(app))
+        o.add(
+            label(app),
+            () -> {
+              put(k, app);
+              show(false);
+              toast(gestureLabel(k) + " for " + label(app));
+            });
+    o.showMenu(gestureLabel(k));
+  }
+
+  void shortcuts() {
+    LinearLayout b = panel("Gestures");
+    txt(b, "Start inside Home, away from the system edges.", 16, muted);
+    for (String k : gestures) {
+      String value = valid(k) ? label(get(k)) : get(k).equals("None") ? "Off" : "Choose an app";
+      TextView t = tile(b, gestureLabel(k) + "\n       " + value, () -> pickGesture(k));
+      t.setLineSpacing(dp(5), 1);
+      t.setTextColor(accent);
+      if (valid(k))
+        t.setOnLongClickListener(
+            v -> {
+              close();
+              shortcut(k);
+              return true;
+            });
+    }
+    txt(
+        b,
+        "Swipe left for All apps. If favorites scroll, swipe up from the space between Camera and"
+            + " Phone.",
+        15,
+        muted);
+    primary(
+        tile(
+            b,
+            "Try on Home",
+            () -> {
+              close();
+              show(false);
+            }));
+    present(b);
+  }
+
+  final String[] hues = {"Apricot", "Mint", "Sky", "Lilac", "Rose", "Gold", "Monochrome"};
+
+  int colorAt(int n) {
+    return (bg == 0xfff8f5ec
+            ? new int[] {
+              0xff994021, 0xff006450, 0xff145785, 0xff654399, 0xff942454, 0xff785400, 0xff252526
+            }
+            : new int[] {
+              0xffffa66e, 0xff87e8c0, 0xff87ccff, 0xffc5adff, 0xffff9dbd, 0xffffd36c, 0xffefefed
+            })
+        [n];
+  }
+
+  int hue() {
+    return Math.max(0, Arrays.asList(hues).indexOf(get("hue")));
+  }
+
+  void palette() {
+    LinearLayout b = panel("Accent color");
+    for (int i = 0; i < hues.length; i++) {
+      int n = i;
+      TextView t =
+          tile(
+              b,
+              "●     " + hues[i] + (i == hue() ? "     ✓" : ""),
+              () -> {
+                put("hue", hues[n]);
+                close();
+                show(false);
+              });
+      t.setTextColor(colorAt(n));
+    }
+    present(b);
+  }
+
+  void corner(LinearLayout bar, boolean camera) {
+    ImageButton icon = new ImageButton(this);
+    icon.setImageResource(
+        camera ? android.R.drawable.ic_menu_camera : android.R.drawable.ic_menu_call);
+    icon.setColorFilter(ink);
+    icon.setContentDescription(camera ? "Camera" : "Phone");
+    icon.setBackground(
+        new RippleDrawable(
+            android.content.res.ColorStateList.valueOf(accent), round(surface(), 40), null));
+    icon.setOnClickListener(
+        v -> {
+          Intent i =
+              new Intent(
+                  camera
+                      ? android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA
+                      : Intent.ACTION_DIAL);
+          ComponentName cn = i.resolveActivity(getPackageManager());
+          if (camera && cn != null) {
+            for (String k : apps.keySet())
+              if (pkg(k).equals(cn.getPackageName())) {
+                open(k);
+                return;
+              }
+          }
+          start(i);
+        });
+    bar.addView(icon, dp(54), dp(54));
   }
 
   void menu(String title, Object... args) {
@@ -663,21 +1248,35 @@ public class Home extends Activity {
   }
 
   void minutes(String title, int def, int max, IntConsumer ok) {
-    ask(
-        title + "  ·  1–" + max,
-        "" + def,
-        4,
-        s -> {
-          try {
-            int n = Integer.parseInt(s);
-            if (n >= 1 && n <= max) {
+    LinearLayout b = panel(title);
+    NumberPicker picker =
+        new NumberPicker(
+            new ContextThemeWrapper(
+                this,
+                bg == 0xfff8f5ec
+                    ? android.R.style.Theme_Material_Light
+                    : android.R.style.Theme_Material));
+    picker.setMinValue(1);
+    picker.setMaxValue(max);
+    picker.setValue(def);
+    picker.setWrapSelectorWheel(false);
+    b.addView(picker);
+    LinearLayout presets = box(true);
+    b.addView(presets);
+    for (int n : max == 120 ? new int[] {5, 15, 30, 60} : new int[] {15, 30, 60, 120})
+      button(presets, "" + n, 16, accent, () -> picker.setValue(n));
+    primary(
+        tile(
+            b,
+            "Apply",
+            () -> {
+              picker.clearFocus();
+              int n = picker.getValue();
+              close();
               ok.accept(n);
-              return;
-            }
-          } catch (Exception ignored) {
-          }
-          toast("Enter a whole number from 1 to " + max);
-        });
+            }));
+    button(b, "Cancel", 16, muted, this::close).setGravity(17);
+    present(b);
   }
 
   class Options {
@@ -706,6 +1305,7 @@ public class Home extends Activity {
           save("pins", a);
           show(drawer);
         });
+    if (!folder(k)) o.add("Assign a swipe", () -> assign(k));
     if (i > 0) o.add("Move up", () -> move(k, i - 1));
     if (i >= 0 && i < a.size() - 1) o.add("Move down", () -> move(k, i + 1));
     o.add(
@@ -754,7 +1354,8 @@ public class Home extends Activity {
                   }));
       Uri uri = Uri.fromParts("package", pkg(k), null);
       o.add("App info", () -> start(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri)));
-      o.add("Uninstall via Android", () -> start(new Intent(Intent.ACTION_DELETE, uri)));
+      if (!websites.containsKey(k))
+        o.add("Uninstall via Android", () -> start(new Intent(Intent.ACTION_DELETE, uri)));
     }
     o.showMenu(label(k));
   }
@@ -889,47 +1490,174 @@ public class Home extends Activity {
     o.showMenu(label(k) + (allowed(k) ? " · Launcher only" : " · Inactive"));
   }
 
+  String pretty(LocalTime time) {
+    return time.format(
+        java.time.format.DateTimeFormatter.ofPattern(
+            android.text.format.DateFormat.is24HourFormat(this) ? "HH:mm" : "h:mm a"));
+  }
+
+  String summary(String s) {
+    String[] a = s.split(" ");
+    String days = "";
+    for (int d = 1; d <= 7; d++)
+      if (a[0].contains("" + d))
+        days +=
+            DayOfWeek.of(d).getDisplayName(java.time.format.TextStyle.SHORT, Locale.getDefault())
+                + " ";
+    LocalTime from = LocalTime.parse(a[1]), to = LocalTime.parse(a[2]);
+    return days.trim()
+        + "\n"
+        + pretty(from)
+        + " – "
+        + pretty(to)
+        + (to.isBefore(from) ? "  ·  Next day" : "");
+  }
+
   void schedule(String id) {
-    Options o = new Options();
-    for (String s : items("weekly" + id))
-      o.add(
-          s,
-          () ->
-              menu(
-                  "Delete this schedule?",
-                  "Delete",
-                  () -> {
-                    ArrayList<String> a = items("weekly" + id);
-                    a.remove(s);
-                    save("weekly" + id, a);
-                    schedule(id);
-                  }));
-    o.add(
-        "Add hours",
-        () ->
-            ask(
-                "Days (Mon = 1) and 24-hour times",
-                "12345 22:00 07:00",
-                19,
-                s -> {
-                  if (!s.matches(
-                          "[1-7]{1,7} ([01][0-9]|2[0-3]):[0-5][0-9] ([01][0-9]|2[0-3]):[0-5][0-9]")
-                      || s.split(" ")[1].equals(s.split(" ")[2])) {
-                    toast("Use days and two different times");
-                    return;
-                  }
-                  ArrayList<String> a = items("weekly" + id);
-                  a.add(s);
-                  save("weekly" + id, a);
-                  schedule(id);
-                }));
-    o.add(
-        "Suspend schedules  ·  " + state("skip" + id),
+    LinearLayout b = panel("Weekly schedule");
+    ArrayList<String> a = items("weekly" + id);
+    txt(
+        b,
+        a.isEmpty() ? "Choose when to block this app." : "Tap a schedule to edit it.",
+        16,
+        muted);
+    for (String s : a) tile(b, summary(s), () -> editSchedule(id, s));
+    primary(tile(b, "＋  Add schedule", () -> editSchedule(id, null)));
+    if (!a.isEmpty())
+      tile(
+          b,
+          on("skip" + id) ? "Resume schedules" : "Pause schedules",
+          () -> {
+            flip("skip" + id);
+            schedule(id);
+          });
+    button(b, "Done", 16, ink, this::close).setGravity(17);
+    present(b);
+  }
+
+  void editSchedule(String id, String old) {
+    String[] a = (old == null ? "12345 22:00 07:00" : old).split(" ");
+    LocalTime[] time = {LocalTime.parse(a[1]), LocalTime.parse(a[2])};
+    LinearLayout b = panel("Weekly schedule");
+    txt(b, "Repeat on", 15, muted);
+    LinearLayout days = box(true);
+    b.addView(days);
+    boolean[] selected = new boolean[7];
+    for (int i = 0; i < 7; i++) {
+      int n = i;
+      DayOfWeek day = DayOfWeek.of(i + 1);
+      selected[i] = a[0].contains("" + (i + 1));
+      TextView t =
+          button(
+              days,
+              day.getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault()),
+              15,
+              ink,
+              () -> {});
+      t.setPadding(0, 0, 0, 0);
+      t.setContentDescription(
+          day.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault()));
+      LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) t.getLayoutParams();
+      p.setMargins(dp(2), dp(8), dp(2), dp(16));
+      Runnable paint =
+          () -> {
+            t.setSelected(selected[n]);
+            t.setTextColor(selected[n] ? bg : ink);
+            t.setBackground(round(selected[n] ? accent : surface(), 30));
+          };
+      t.setOnClickListener(
+          v -> {
+            selected[n] = !selected[n];
+            paint.run();
+          });
+      paint.run();
+    }
+    TextView[] cards = {tile(b, "", () -> {}), tile(b, "", () -> {})};
+    TextView duration = txt(b, "", 16, muted);
+    Runnable render =
         () -> {
-          flip("skip" + id);
-          schedule(id);
-        });
-    o.showMenu("Weekly blocks");
+          boolean next = time[1].isBefore(time[0]);
+          for (int j = 0; j < 2; j++) {
+            String title = j == 0 ? "Starts" : "Ends";
+            String part = pretty(time[j]);
+            SpannableString t =
+                new SpannableString(
+                    title + "\n" + part + (j == 1 && next ? "   ·   Next day" : ""));
+            t.setSpan(
+                new android.text.style.RelativeSizeSpan(1.7f),
+                title.length() + 1,
+                title.length() + 1 + part.length(),
+                33);
+            cards[j].setText(t);
+            cards[j].setLineSpacing(dp(4), 1);
+          }
+          long min = (Duration.between(time[0], time[1]).toMinutes() + 1440) % 1440;
+          duration.setText(
+              min == 0
+                  ? "Choose different start and end times"
+                  : (min >= 60 ? min / 60 + " h " : "")
+                      + (min % 60 > 0 ? min % 60 + " min" : "")
+                      + (next ? " · Overnight" : ""));
+        };
+    render.run();
+    for (int j = 0; j < 2; j++) {
+      int n = j;
+      cards[j].setOnClickListener(
+          v -> {
+            TimePickerDialog picker =
+                new TimePickerDialog(
+                    this,
+                    bg == 0xfff8f5ec
+                        ? android.R.style.Theme_Material_Light_Dialog_Alert
+                        : android.R.style.Theme_Material_Dialog_Alert,
+                    (widget, h, m) -> {
+                      time[n] = LocalTime.of(h, m);
+                      render.run();
+                    },
+                    time[n].getHour(),
+                    time[n].getMinute(),
+                    android.text.format.DateFormat.is24HourFormat(this));
+            picker.show();
+            dialog.setOnDismissListener(d -> picker.dismiss());
+          });
+    }
+    primary(
+        tile(
+            b,
+            "Save",
+            () -> {
+              String daysText = "";
+              for (int j = 0; j < 7; j++) if (selected[j]) daysText += j + 1;
+              if (daysText.isEmpty() || time[0].equals(time[1])) {
+                toast(daysText.isEmpty() ? "Select at least one day" : "Choose different times");
+                return;
+              }
+              ArrayList<String> entries = items("weekly" + id);
+              entries.remove(old);
+              String rule = daysText + " " + time[0] + " " + time[1];
+              if (!entries.contains(rule)) entries.add(rule);
+              save("weekly" + id, entries);
+              schedule(id);
+            }));
+    if (old != null)
+      button(
+              b,
+              "Delete schedule",
+              16,
+              accent,
+              () ->
+                  menu(
+                      "Delete this schedule?",
+                      "Delete",
+                      () -> {
+                        ArrayList<String> entries = items("weekly" + id);
+                        entries.remove(old);
+                        save("weekly" + id, entries);
+                        schedule(id);
+                      }))
+          .setGravity(17);
+    button(b, "Cancel", 16, muted, () -> schedule(id)).setGravity(17);
+    present(b);
   }
 
   void open(String k) {
@@ -955,7 +1683,7 @@ public class Home extends Activity {
       String reason = left("block" + id) > 0 ? "Manual block · " + remaining("block" + id) : "";
       if (!on("skip" + id))
         for (String s : items("weekly" + id))
-          if (Schedule.inside(s, LocalDateTime.now())) reason += "\nWeekly · " + s;
+          if (Schedule.inside(s, LocalDateTime.now())) reason += "\nWeekly · " + summary(s);
       if (!reason.isEmpty()) {
         Options o = new Options();
         o.add("Home", () -> show(false));
@@ -976,46 +1704,87 @@ public class Home extends Activity {
         return;
       }
     }
+    if (k.contains("/@")) {
+      ShortcutInfo si = websites.get(k);
+      try {
+        if (si != null) getSystemService(LauncherApps.class).startShortcut(si, null, null);
+        else toast("Shortcut unavailable");
+      } catch (Exception e) {
+        toast("Shortcut unavailable");
+      }
+      return;
+    }
     start(
         Intent.makeMainActivity(ComponentName.unflattenFromString(k))
             .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
   }
 
   void countdown(String name, int seconds, Runnable done) {
+    LinearLayout b = panel(name);
     long end = now() + seconds * 1000L;
-    ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-    progress.setMax(seconds * 1000);
-    progress.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));
-    AlertDialog d =
-        builder(name)
-            .setMessage("Take a breath")
-            .setView(progress)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Continue", null)
-            .show();
-    dialog = gate = d;
-    Button next = d.getButton(-1);
-    next.setEnabled(false);
-    next.setOnClickListener(
-        v -> {
-          if (live && now() >= end) {
-            d.dismiss();
-            done.run();
-          }
-        });
-    progress.post(
-        new Runnable() {
-          long previous = -1;
+    class TimerRing extends View {
+      Paint pen = new Paint(1);
 
+      TimerRing() {
+        super(Home.this);
+      }
+
+      protected void onDraw(Canvas c) {
+        float r = Math.min(getWidth(), getHeight()) * .44f;
+        c.translate(getWidth() / 2f, getHeight() / 2f);
+        long left = Math.max(0, end - now());
+        pen.setStyle(Paint.Style.STROKE);
+        pen.setStrokeWidth(dp(4));
+        pen.setStrokeCap(Paint.Cap.ROUND);
+        pen.setColor(surface());
+        c.drawCircle(0, 0, r, pen);
+        pen.setColor(accent);
+        c.drawArc(-r, -r, r, r, -90, 360f * left / (seconds * 1000), false, pen);
+        pen.setColor(ink);
+        pen.setStyle(Paint.Style.FILL);
+        pen.setTextAlign(Paint.Align.CENTER);
+        pen.setTypeface(Typeface.create("sans-serif-light", 0));
+        pen.setTextSize(r * .72f);
+        c.drawText("" + ((left + 999) / 1000), 0, r * .12f, pen);
+        pen.setTextSize(r * .18f);
+        c.drawText("seconds", 0, r * .48f, pen);
+        if (left > 0 && motion()) postInvalidateOnAnimation();
+      }
+    }
+    TimerRing ring = new TimerRing();
+    b.addView(ring, -1, dp(224));
+    TextView message = txt(b, "Take a breath", 24, ink);
+    message.setGravity(17);
+    TextView next =
+        tile(
+            b,
+            "Continue",
+            () -> {
+              if (now() >= end && live) {
+                close();
+                done.run();
+              }
+            });
+    next.setGravity(17);
+    next.setEnabled(false);
+    next.setAlpha(.45f);
+    button(b, "Cancel", 16, muted, this::close).setGravity(17);
+    present(b);
+    gate = dialog;
+    ring.post(
+        new Runnable() {
           public void run() {
-            if (!d.isShowing()) return;
-            long left = Math.max(0, end - now()), value = (left + 999) / 1000;
-            progress.setProgress(seconds * 1000 - (int) left, true);
-            if (previous != value)
-              d.setMessage(value == 0 ? "Ready when you are" : value + " s remaining");
-            previous = value;
-            if (left == 0) next.setEnabled(true);
-            else progress.postDelayed(this, 80);
+            if (!ring.isAttachedToWindow()) return;
+            long left = end - now();
+            ring.invalidate();
+            ring.setContentDescription(Math.max(0, (left + 999) / 1000) + " seconds remaining");
+            if (left > 0) ring.postDelayed(this, Math.min(1000, left));
+            else {
+              message.setText("Ready when you are");
+              next.setEnabled(true);
+              next.setAlpha(1);
+              primary(next);
+            }
           }
         });
   }
@@ -1077,8 +1846,17 @@ public class Home extends Activity {
   void settings() {
     Options o = new Options();
     o.add(held ? "Default Home  ·  Change" : "Preview  ·  Make default", this::chooser);
+    o.add("Accent color  ·  " + hues[hue()], this::palette);
+    o.add(
+        "Preview sunrise",
+        () -> {
+          show(false);
+          if (!motion() || on("plain") || on("noClock"))
+            toast("Enable motion, clock and sunrise in Appearance");
+          else morning(true);
+        });
     o.add("Appearance", () -> appearance(new HashMap<>()));
-    o.add("Shortcuts & swipes", this::shortcuts);
+    o.add("Gestures", this::shortcuts);
     o.add(
         "Auto-open keyboard  ·  " + state("keyboard"),
         () -> {
@@ -1147,23 +1925,6 @@ public class Home extends Activity {
     o.showMenu("Quiet Home");
   }
 
-  void shortcuts() {
-    Options o = new Options();
-    for (String k : new String[] {"Left", "Right", "Up", "Down"}) {
-      o.add(
-          k + "  ·  " + (valid(k) ? label(get(k)) : "None"),
-          () -> {
-            Options r = new Options();
-            r.add("None", () -> put(k, ""));
-            r.add("Search", () -> put(k, "Search"));
-            for (String a : apps.keySet()) if (visible(a)) r.add(label(a), () -> put(k, a));
-            r.showMenu(k);
-          });
-      if (valid(k)) o.add("Open " + label(get(k)), () -> shortcut(k));
-    }
-    o.showMenu("Bottom buttons & swipes");
-  }
-
   String[] appearanceKeys = {
     "theme", "large", "airy", "middle", "right", "noClock", "noDate", "plain", "still"
   };
@@ -1187,7 +1948,7 @@ public class Home extends Activity {
       "Align right",
       "Hide clock",
       "Hide date",
-      "Hide landscape",
+      "Hide sunrise",
       "Reduce motion"
     };
     for (int i = 1; i < titles.length; i++) {
@@ -1240,6 +2001,7 @@ public class Home extends Activity {
                     [i],
                 "Confirm",
                 () -> {
+                  if (i == 0) put("hue", "");
                   if (i == 0) for (String k : appearanceKeys) put(k, "");
                   if (i == 1) put("today", "");
                   if (i == 2)
@@ -1257,12 +2019,21 @@ public class Home extends Activity {
 
   void help() {
     Options o = new Options();
+    o.add("Gestures", this::shortcuts);
+    o.add(
+        "Web apps",
+        () ->
+            menu(
+                "Set Quiet Home as default, then use Add to Home screen in Chrome. Shortcuts saved"
+                    + " by a previous launcher may need adding again. Hold a name to rename it.",
+                "Done",
+                () -> {}));
     o.add("Try a demo", this::demo);
     o.add(
         "Home and favorites",
         () ->
             menu(
-                "Swipe left for apps. Tap ••• to pin. Hold and drag the dots on Home to reorder, or"
+                "Swipe left for apps. Tap ••• to pin. Drag the dot on Home to reorder, or"
                     + " use Move up and Move down.",
                 "Done",
                 () -> {}));

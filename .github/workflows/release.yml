@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       signed_apk:
-        description: Optional gzip + base64 signed APK for offline signing
+        description: Optional signed APK Git blob ID or gzip + base64 payload
         required: false
         type: string
 permissions:
@@ -40,12 +40,18 @@ jobs:
       - name: Build and verify signed release
         id: build
         env:
+          GH_TOKEN: ${{ github.token }}
           OFFLINE_APK: ${{ inputs.signed_apk }}
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
           STORE_PASS: ${{ secrets.STORE_PASS }}
         run: |
           if [[ -n "$OFFLINE_APK" ]]; then
-            printf '%s' "$OFFLINE_APK" | base64 -d | gzip -d > QuietHome.apk
+            if [[ "$OFFLINE_APK" =~ ^[0-9a-f]{40}$ ]]; then
+              gh api "repos/$GITHUB_REPOSITORY/git/blobs/$OFFLINE_APK" --jq .content | base64 -d > QuietHome.apk
+              test "$(git hash-object QuietHome.apk)" = "$OFFLINE_APK"
+            else
+              printf '%s' "$OFFLINE_APK" | base64 -d | gzip -d > QuietHome.apk
+            fi
             bash verify.sh
             grep -Fq "android:versionName=\"$(sed 's/^v//' tag.txt)\"" AndroidManifest.xml
             grep -Fq "android:versionCode=\"$(cat version.txt)\"" AndroidManifest.xml
