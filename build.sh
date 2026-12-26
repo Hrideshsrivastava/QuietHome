@@ -1,0 +1,20 @@
+#!/bin/bash
+set -eu
+b=${BUILD_TOOLS:-$ANDROID_HOME/build-tools/35.0.0}
+a=${ANDROID_JAR:-$ANDROID_HOME/platforms/android-35/android.jar}
+out=$(mktemp -d)
+mkdir "$out/classes"
+"$b/aapt2" compile --dir res -o "$out/res.zip"
+"$b/aapt2" link -I "$a" --manifest AndroidManifest.xml -o "$out/app.apk" "$out/res.zip"
+if [ -n "${ECJ:-}" ]; then
+ java -jar "$ECJ" -1.8 -nowarn -bootclasspath "$a:$b/core-lambda-stubs.jar" -d "$out/classes" Home.java Schedule.java Updates.java
+else
+ javac --release 17 -cp "$a" -d "$out/classes" Home.java Schedule.java Updates.java
+fi
+"$b/d8" --min-api 34 --lib "$a" --output "$out" "$out"/classes/app/quiethome/launcher/*.class
+zip -jq "$out/app.apk" "$out/classes.dex"
+"$b/zipalign" -f 4 "$out/app.apk" "$out/aligned.apk"
+args=()
+if [[ -n "${STORE_PASS:-}" ]]; then args=(--ks-pass env:STORE_PASS); fi
+"$b/apksigner" sign "${args[@]}" --ks "$KEYSTORE" --out QuietHome.apk "$out/aligned.apk"
+"$b/apksigner" verify --verbose QuietHome.apk

@@ -1,0 +1,41 @@
+name: Publish Quiet Home
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: quiet-home-publication
+  cancel-in-progress: false
+jobs:
+  android:
+    if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test and prepare SDK
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          javac -d "$RUNNER_TEMP/tests" Schedule.java ScheduleTest.java
+          java -cp "$RUNNER_TEMP/tests" app.quiethome.launcher.ScheduleTest
+      - name: Build and verify signed release
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          STORE_PASS: ${{ secrets.STORE_PASS }}
+        run: |
+          umask 077
+          export KEYSTORE="$RUNNER_TEMP/signing.p12"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "${SIGNING_KEY:?Missing signing key}" | base64 -d > "$KEYSTORE"
+          bash build.sh
+          bash verify.sh
+      - name: Publish signed APK, checksum and version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash publish.sh

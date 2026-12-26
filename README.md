@@ -1,0 +1,45 @@
+# Quiet Home 0.2.1
+
+Android 14–16 preview. The package and signer match 0.1 and 0.2.0. The 0.2.0 updater points at an obsolete repository. Install over the previous version without uninstalling. Keep the signing key backed up outside Git.
+
+## Try it
+
+1. Copy QuietHome.apk to the phone and open it. If Android asks, allow installation from that file manager temporarily and turn that permission off afterwards.
+2. Open Quiet Home, choose Later and tap All apps. Hold an app name to pin it. Hold the three dots on Home to drag a favorite or tap them to move it.
+3. All apps → Settings → Appearance cycles themes and previews changes. Use Reduce motion to disable the entrance animation and moving landscape.
+4. Choose Make default from Settings when ready. Android Settings → Apps → Default apps → Home app lets you switch back. If Home is inaccessible, swipe down twice and open the system gear.
+5. Hold an app → Launch rules. Try a three-second practice countdown before enabling a pause. Weekly days use Monday 1 through Sunday 7. A Monday 22:00–07:00 rule extends to Tuesday morning. Delete and recreate a window to change it.
+6. Rules apply only to launches through Quiet Home while it is default and rules are enabled. Recents, notifications, links and external launches bypass them. Mark essential apps before testing. Do not rely on this preview to enforce restrictions or for safety-critical access. Settings → Pause all interventions provides a bypass.
+
+## Changes and limits
+
+First preview adds personal app discovery, text favorites, local search, aliases, folders, hiding, appearance, gestures, priority, launch delays, intention choices, manual and weekly blocks, practice and recovery controls. The launcher works offline. The optional updater contacts GitHub for release files only. No third-party runtime dependencies.
+
+The supplied acceptance checklist remains untested on devices. Not feature complete. Missing foreground sessions and reminders, enhanced enforcement, notification filtering, inbox and digest, presets and focus rounds, budgets, usage summaries, and backup/restore. Color correction links to system settings only and varies by device. Schedules are per app without named groups. Help and demo are limited. Appearance preview writes changes immediately and Cancel restores them, so interruption can retain changes. Full fallback handling, role-change detection while away, essential exemptions, accessibility, retention, rotation, speed and battery checks require further work or testing.
+
+## Build
+
+Use Linux, JDK 17+, Android SDK platform 35 and build tools 35.0.0, and zip. Set ANDROID_HOME and KEYSTORE to the SDK directory and your signing keystore file respectively. Run bash build.sh here. The signer prompts for the password. Keep keys outside the project. Optional ECJ points to an Eclipse compiler jar in environments without javac.
+
+Run the standalone schedule test with the following commands.
+
+    javac -d /tmp/qh-tests Schedule.java ScheduleTest.java
+    java -cp /tmp/qh-tests app.quiethome.launcher.ScheduleTest
+
+Build verification covered APK v3 signature, manifest inspection and 5,760 local minute comparisons. No device or emulator run.
+
+## Updates on phones
+
+Install 0.2.1 once on each phone. In All apps → Settings → App updates, allow Quiet Home as an installation source and enable automatic updates. After returning from Android settings reopen App updates. An unmetered background check runs roughly twice daily when the battery permits. Scheduling resumes when Home opens after reboot. Android may require confirmation. Use Check and install latest while the launcher is open if prompted. To stop automatic checks disable the toggle. Revoke installation access in Android settings if desired.
+
+The app requests Internet, network state and installer permissions. Network requests expose ordinary connection metadata to GitHub. No launcher preferences or app lists are uploaded. The installer verifies the exact package, increasing version code and matching certificate before submitting a full APK to Android. Updates may restart the launcher.
+
+## Publish via GitHub Actions
+
+The public Hrideshsrivastava/QuietHome repository hosts the source and GitHub Releases. Keep signing files outside the repository and back them up securely.
+
+For first-time provisioning with owner GitHub CLI access, run bash setup-github.sh from this directory. It expects ../private-signing/QuietHome.p12 and ../private-signing/password, or set SIGNING_DIR to their directory. Back these up securely. The script sets SIGNING_KEY and STORE_PASS as encrypted repository secrets. The workflow publishes with the built-in GitHub Actions token. Restrict workflow and tag changes to trusted maintainers.
+
+For later releases increase versionCode and versionName in AndroidManifest.xml, update RELEASE.md with public notes, commit and push main. Push the matching tag, for example git tag v0.2.2 followed by git push origin v0.2.2. Alternatively run Publish Quiet Home from Actions on main after changing the versions. The workflow tests, signs, verifies and publishes APK, checksum and version.txt. Do not reuse version codes. Roll back by releasing fixed code with a higher version.
+
+Verify the Actions run, public release assets, and an upgrade on a test phone with saved favorites before broad deployment. Local tests cover schedule boundaries, signature continuity and simulated publication. Cloud publication and Android installation still need live verification.
