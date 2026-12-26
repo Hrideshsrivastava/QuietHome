@@ -28,6 +28,17 @@ class ScheduleTest {
         throw new AssertionError(t);
       if (Schedule.inside("1 09:00 10:00", t) != (m >= 540 && m < 600)) throw new AssertionError(t);
     }
+    String[] gestures = {"SwipeLeft", "SwipeRight", "Up", "Down"};
+    int[][] offsets = {{-1, 0}, {1, 0}, {0, 1}, {0, -1}};
+    for (int i = 0; i < gestures.length; i++) {
+      Schedule.Edge edge = Schedule.edge(gestures[i], true);
+      if (edge.x != offsets[i][0]
+          || edge.y != offsets[i][1]
+          || Schedule.edge(gestures[i], false) != null) throw new AssertionError(gestures[i]);
+    }
+    for (String g : new String[] {"", "Drawer", "Back"})
+      if (Schedule.edge(g, true) != null) throw new AssertionError(g);
+    System.out.println("Directional launches and reduced motion passed");
     String[] expected = {"SwipeRight", "Up", "Down", "Drawer", "Back", "", "", "", "", ""};
     float[][] moves = {
       {95, 16}, {15, -92}, {3, 77}, {-99, 20}, {110, -5}, {0, -90}, {5, 4}, {76, 74}, {-70, 0},

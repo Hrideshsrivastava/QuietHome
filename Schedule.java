@@ -28,6 +28,35 @@ final class Schedule {
     }
   }
 
+  enum Edge {
+    LEFT(-1, 0),
+    RIGHT(1, 0),
+    BOTTOM(0, 1),
+    TOP(0, -1);
+    final int x, y;
+
+    Edge(int x, int y) {
+      this.x = x;
+      this.y = y;
+    }
+  }
+
+  static Edge edge(String gesture, boolean motion) {
+    if (!motion) return null;
+    switch (gesture) {
+      case "SwipeLeft":
+        return Edge.LEFT;
+      case "SwipeRight":
+        return Edge.RIGHT;
+      case "Up":
+        return Edge.BOTTOM;
+      case "Down":
+        return Edge.TOP;
+      default:
+        return null;
+    }
+  }
+
   static String swipe(float dx, float dy, boolean drawer, boolean up, boolean down) {
     float h = Math.abs(dx), v = Math.abs(dy);
     if (h >= 46 && h > v * 1.3f)

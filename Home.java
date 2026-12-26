@@ -135,12 +135,15 @@ public class Home extends Activity {
           v.setPadding(a.left + dp(18), a.top + dp(10), a.right + dp(18), a.bottom + dp(10));
           return i;
         });
-    setContentView(root);
+    stage = new FrameLayout(this);
+    stage.addView(root);
+    setContentView(stage);
     getOnBackInvokedDispatcher()
         .registerOnBackInvokedCallback(
             0,
             () -> {
-              if (drawer) show(false);
+              if (reveal != null) clearReveal();
+              else if (drawer) show(false);
             });
     held = isHome();
     show(false);
@@ -206,6 +209,7 @@ public class Home extends Activity {
 
   protected void onNewIntent(Intent i) {
     super.onNewIntent(i);
+    clearReveal();
     launchSwipe = "";
     pendingSession = null;
     close();
@@ -218,6 +222,7 @@ public class Home extends Activity {
 
   protected void onPause() {
     live = false;
+    if (!dispatched) clearReveal();
     root.removeCallbacks(endCheck);
     if (gate != null) gate.dismiss();
     super.onPause();
@@ -225,6 +230,7 @@ public class Home extends Activity {
 
   protected void onResume() {
     super.onResume();
+    clearReveal();
     Updates.schedule(this);
     live = true;
     if (dial != null) dial.sync();
@@ -416,6 +422,7 @@ public class Home extends Activity {
   String direction = "";
 
   public boolean dispatchTouchEvent(MotionEvent e) {
+    if (reveal != null) return true;
     int a = e.getActionMasked();
     if (a == MotionEvent.ACTION_DOWN) {
       tracking = true;
@@ -2046,26 +2053,72 @@ public class Home extends Activity {
 
   String launchSwipe = "";
 
-  Bundle launchOptions() {
-    if (!motion()) return null;
-    int anim;
-    switch (launchSwipe) {
-      case "SwipeLeft":
-        anim = R.anim.enter_left;
-        break;
-      case "SwipeRight":
-        anim = R.anim.enter_right;
-        break;
-      case "Up":
-        anim = R.anim.enter_up;
-        break;
-      case "Down":
-        anim = R.anim.enter_down;
-        break;
-      default:
-        return null;
-    }
-    return ActivityOptions.makeCustomAnimation(this, anim, R.anim.home_exit).toBundle();
+  FrameLayout stage;
+  TextView reveal;
+  boolean dispatched;
+  final Runnable dismissReveal = this::clearReveal;
+
+  void clearReveal() {
+    if (reveal == null) return;
+    TextView panel = reveal;
+    reveal = null;
+    dispatched = false;
+    root.removeCallbacks(dismissReveal);
+    panel.animate().cancel();
+    stage.removeView(panel);
+  }
+
+  @Override
+  protected void onStop() {
+    clearReveal();
+    super.onStop();
+  }
+
+  void revealApp(String k, long durationMs, Schedule.Edge edge) {
+    TextView panel = new TextView(this);
+    reveal = panel;
+    panel.setText(label(k));
+    panel.setTextColor(ink);
+    panel.setTextSize(size + 5);
+    panel.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+    panel.setGravity(Gravity.CENTER);
+    panel.setMaxLines(2);
+    panel.setEllipsize(TextUtils.TruncateAt.END);
+    panel.setPadding(dp(28), 0, dp(28), 0);
+    GradientDrawable glow = new GradientDrawable();
+    glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+    glow.setGradientRadius(stage.getWidth() * .82f);
+    glow.setColors(new int[] {Scene.mix(bg, accent, .22f), bg});
+    panel.setBackground(glow);
+    panel.setTranslationX(edge.x * stage.getWidth());
+    panel.setTranslationY(edge.y * stage.getHeight());
+    stage.addView(panel, -1, -1);
+    panel
+        .animate()
+        .translationX(0)
+        .translationY(0)
+        .setDuration(190)
+        .setInterpolator(new android.view.animation.PathInterpolator(.2f, .65f, .25f, 1))
+        .withEndAction(
+            () -> {
+              if (panel != reveal) return;
+              if (!live
+                  || !visible(k)
+                  || !apps.containsKey(k)
+                  || (dialog != null && dialog.isShowing())) {
+                clearReveal();
+                return;
+              }
+              // Keep the panel behind the opening window until Android hides Home.
+              dispatched = true;
+              root.postDelayed(dismissReveal, 1200);
+              launchApp(
+                  k,
+                  durationMs,
+                  ActivityOptions.makeCustomAnimation(this, R.anim.app_fade, R.anim.home_exit)
+                      .toBundle());
+            })
+        .start();
   }
 
   void open(String k) {
@@ -2314,12 +2367,18 @@ public class Home extends Activity {
       duration(k);
       return;
     }
-    Bundle options = launchOptions();
+    Schedule.Edge edge = Schedule.edge(launchSwipe, motion());
     launchSwipe = "";
+    if (edge != null && stage.isLaidOut()) revealApp(k, durationMs, edge);
+    else launchApp(k, durationMs, null);
+  }
+
+  void launchApp(String k, long durationMs, Bundle options) {
     try {
       if (site(k)) {
         String address = Schedule.secureAddress(get("url" + k));
         if (address.isEmpty()) {
+          clearReveal();
           toast("Website unavailable");
           return;
         }
@@ -2330,6 +2389,7 @@ public class Home extends Activity {
       } else if (k.contains("/@")) {
         ShortcutInfo si = websites.get(k);
         if (si == null) {
+          clearReveal();
           toast("Shortcut unavailable");
           return;
         }
@@ -2340,6 +2400,7 @@ public class Home extends Activity {
                 .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED),
             options);
     } catch (Exception e) {
+      clearReveal();
       toast("Unable to open " + label(k));
       return;
     }
