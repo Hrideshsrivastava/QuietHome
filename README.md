@@ -1,4 +1,4 @@
-# Quiet Home 0.4.0
+# Quiet Home 0.4.1
 
 Android 14–16 preview. The package and signer match 0.1 and 0.2.0. The 0.2.0 updater points at an obsolete repository. Install over the previous version without uninstalling. Keep the signing key backed up outside Git.
 
@@ -23,7 +23,7 @@ Preview release. Phone-specific Chrome integration and reminder timing still nee
 
 ## Personalization
 
-Swipe left for Settings. Pick Accent color or Preview sunrise. The ring shows charge remaining. Sunrise plays on the first unlocked Home visit from 4 AM until noon local time. Reduce motion disables it. Hold the space between the bottom icons to open Settings.
+Swipe left for Settings. Pick Accent color or Preview sunrise. The ring alone shows charge remaining. Tap the time to open Clock or choose an app under Settings → Clock app. Home follows your system time format without AM or PM. Sunrise plays on the first unlocked Home visit from 4 AM until noon local time. Reduce motion disables it. Hold the space between the bottom icons to open Settings.
 
 For browser shortcuts, set Quiet Home as default and use Add to Home screen in Chrome. Shortcuts created under other launchers may need to be added again. Browser shortcuts share rules with their host browser. Installed WebAPKs use their own package. Hold any label to rename it.
 
@@ -46,7 +46,7 @@ Build verification covered APK v3 signature, manifest inspection and 5,760 local
 
 ## Updates on phones
 
-Install 0.4.0 once on each phone. In All apps → Settings → App updates, allow Quiet Home as an installation source and enable automatic updates. After returning from Android settings reopen App updates. An unmetered background check runs roughly twice daily when the battery permits. Scheduling resumes when Home opens after reboot. Android may require confirmation. Use Check and install latest while the launcher is open if prompted. To stop automatic checks disable the toggle. Revoke installation access in Android settings if desired.
+Install 0.4.1 once on each phone. In All apps → Settings → App updates, allow Quiet Home as an installation source and enable automatic updates. After returning from Android settings reopen App updates. An unmetered background check runs roughly twice daily when the battery permits. Scheduling resumes when Home opens after reboot. Android may require confirmation. Use Check and install latest while the launcher is open if prompted. To stop automatic checks disable the toggle. Revoke installation access in Android settings if desired.
 
 The app requests Internet, network state and installer permissions. Network requests expose ordinary connection metadata to GitHub. No launcher preferences or app lists are uploaded. The installer verifies the exact package, increasing version code and matching certificate before submitting a full APK to Android. Updates may restart the launcher.
 

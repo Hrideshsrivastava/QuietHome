@@ -522,7 +522,7 @@ public class Home extends Activity {
     Dial() {
       super(Home.this);
       setFocusable(true);
-      setOnClickListener(v -> start(new Intent(AlarmClock.ACTION_SHOW_ALARMS)));
+      setOnClickListener(v -> openClock());
       setOnLongClickListener(
           v -> {
             shortcuts();
@@ -535,7 +535,7 @@ public class Home extends Activity {
           scale = intent == null ? 0 : intent.getIntExtra("scale", 100);
       battery = n < 0 || scale <= 0 ? -1 : Math.min(100, Math.round(100f * n / scale));
       setContentDescription(
-          battery < 0 ? "Open alarms" : "Battery " + battery + " percent. Open alarms");
+          battery < 0 ? "Open Clock" : "Battery " + battery + " percent. Open Clock");
       invalidate();
     }
 
@@ -604,12 +604,81 @@ public class Home extends Activity {
         c.drawLine(0, -113, 0, i % 5 == 0 ? -105 : -110, pen);
         c.rotate(6);
       }
-      pen.setStyle(Paint.Style.FILL);
-      pen.setTextSize(15);
-      pen.setTextAlign(Paint.Align.CENTER);
-      pen.setColor(ink);
-      if (battery >= 0) c.drawText(battery + "%", 0, -65, pen);
     }
+  }
+
+  // Open the normal launcher entry, even when SHOW_ALARMS points at a secondary screen.
+  Map<String, Intent> clockApps() {
+    PackageManager pm = getPackageManager();
+    Intent alarms = new Intent(AlarmClock.ACTION_SHOW_ALARMS);
+    Map<String, Intent> clocks = new LinkedHashMap<>();
+    for (ResolveInfo match : pm.queryIntentActivities(alarms, 0)) {
+      if (!match.activityInfo.exported) continue;
+      String pkg = match.activityInfo.packageName;
+      Intent main = pm.getLaunchIntentForPackage(pkg);
+      if (main != null) clocks.put(pkg, main);
+    }
+    for (String name :
+        new String[] {
+          "com.google.android.deskclock",
+          "com.android.deskclock",
+          "com.sec.android.app.clockpackage",
+          "com.coloros.alarmclock",
+          "com.oplus.alarmclock",
+          "com.vivo.alarmclock",
+          "com.huawei.deskclock"
+        }) {
+      if (clocks.containsKey(name)) continue;
+      Intent main = pm.getLaunchIntentForPackage(name);
+      if (main != null) clocks.put(name, main);
+    }
+    return clocks;
+  }
+
+  void openClock() {
+    Map<String, Intent> clocks = clockApps();
+    String selected = get("clockApp");
+    if (!selected.isEmpty() && clocks.containsKey(selected)) {
+      start(clocks.get(selected));
+      return;
+    }
+    ResolveInfo preferred =
+        getPackageManager()
+            .resolveActivity(
+                new Intent(AlarmClock.ACTION_SHOW_ALARMS), PackageManager.MATCH_DEFAULT_ONLY);
+    if (preferred != null && clocks.containsKey(preferred.activityInfo.packageName)) {
+      start(clocks.get(preferred.activityInfo.packageName));
+      return;
+    }
+    if (clocks.size() == 1) {
+      start(clocks.values().iterator().next());
+      return;
+    }
+    if (!clocks.isEmpty()) {
+      chooseClock(true);
+      return;
+    }
+    start(new Intent(AlarmClock.ACTION_SHOW_ALARMS));
+  }
+
+  void chooseClock(boolean launch) {
+    Options o = new Options();
+    if (!launch) o.add("Automatic", () -> put("clockApp", ""));
+    PackageManager pm = getPackageManager();
+    for (Map.Entry<String, Intent> e : clockApps().entrySet()) {
+      String pkg = e.getKey();
+      try {
+        String name = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+        o.add(
+            name + " · " + pkg + (pkg.equals(get("clockApp")) ? "  ✓" : ""),
+            () -> {
+              put("clockApp", pkg);
+              if (launch) start(e.getValue());
+            });
+      } catch (PackageManager.NameNotFoundException ignored) {
+      }
+    }
+    o.showMenu("Clock app");
   }
 
   void face(LinearLayout page) {
@@ -623,7 +692,7 @@ public class Home extends Activity {
     frame.addView(dial, -1, -1);
     dial.battery(registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED)));
     TextClock t = new TextClock(this);
-    t.setFormat12Hour("h:mm a");
+    t.setFormat12Hour("h:mm");
     t.setFormat24Hour("HH:mm");
     t.setTextColor(ink);
     t.setGravity(17);
@@ -634,9 +703,8 @@ public class Home extends Activity {
     FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(side * 75 / 100, side / 3, 17);
     t.setTranslationY(-side * .09f);
     frame.addView(t, lp);
-    dial.setContentDescription("Battery " + dial.battery + " percent. Open alarms");
     t.setFocusable(true);
-    t.setOnClickListener(v -> start(new Intent(AlarmClock.ACTION_SHOW_ALARMS)));
+    t.setOnClickListener(v -> openClock());
     t.setOnLongClickListener(
         v -> {
           shortcuts();
@@ -2321,6 +2389,7 @@ public class Home extends Activity {
           else morning(true);
         });
     o.add("Appearance", () -> appearance(new HashMap<>()));
+    o.add("Clock app", () -> chooseClock(false));
     o.add("Gestures", this::shortcuts);
     o.add(
         "Auto-open keyboard  ·  " + state("keyboard"),
