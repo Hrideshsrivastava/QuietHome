@@ -39,6 +39,22 @@ class ScheduleTest {
         }) if (!Schedule.secureAddress(url).isEmpty()) throw new AssertionError(url);
     if (!Schedule.secureAddress(" example.com/page?q=1 ").equals("https://example.com/page?q=1"))
       throw new AssertionError("Website");
-    System.out.println("Schedule, gesture, session and web address checks passed");
+    int[] codes = {0, 1, 2, 3, 45, 48, 51, 61, 67, 71, 77, 80, 82, 85, 86, 95, 99};
+    int[] skies = {0, 1, 1, 1, 2, 2, 3, 3, 3, 4, 4, 3, 3, 4, 4, 5, 5};
+    for (int i = 0; i < codes.length; i++)
+      if (Sky.condition(codes[i]) != skies[i]) throw new AssertionError("Weather " + codes[i]);
+    for (int m = 0; m < 1440; m++) {
+      if (Sky.daylight(m, 361, 1090) != (m >= 361 && m < 1090)) throw new AssertionError("Sunrise");
+      if (Sky.daylight(m, 1320, 300) != (m >= 1320 || m < 300))
+        throw new AssertionError("Overnight");
+    }
+    if (Sky.fresh(10800001, 1) || !Sky.fresh(50000, 1) || Sky.due(50000, 1) || !Sky.due(1800001, 1))
+      throw new AssertionError("Weather cache");
+    if (!Sky.sameWebPackage("org.chromium.webapk.foo/A", "org.chromium.webapk.foo/B")
+        || Sky.sameWebPackage("org.chromium.webapk.foo/A", "org.chromium.webapk.bar/A")
+        || Sky.sameWebPackage("com.android.chrome/@one", "com.android.chrome/@two"))
+      throw new AssertionError("App aliases");
+    System.out.println(
+        "Schedule, gestures, timers, web addresses, sky and WebAPK identity checks passed");
   }
 }

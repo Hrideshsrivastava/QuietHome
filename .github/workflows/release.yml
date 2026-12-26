@@ -35,7 +35,7 @@ jobs:
             echo "BUILD_TOOLS=$RUNNER_TEMP/sdk35/android-15" >> "$GITHUB_ENV"
             echo "ANDROID_JAR=$RUNNER_TEMP/sdk35/android-35/android.jar" >> "$GITHUB_ENV"
           fi
-          javac -d "$RUNNER_TEMP/tests" Schedule.java ScheduleTest.java
+          javac -d "$RUNNER_TEMP/tests" Schedule.java ScheduleTest.java Sky.java
           java -cp "$RUNNER_TEMP/tests" app.quiethome.launcher.ScheduleTest
       - name: Build and verify signed release
         id: build
