@@ -144,7 +144,7 @@ public class DrawerTest {
     home.put("SwipeLeft", "org.a/.Main");
     swipe(310, 20);
     assertEquals(1, home.launches);
-    assertTrue(home.dispatched);
+    assertNotNull(home.reveal);
     assertNotNull(home.options);
     assertTrue((home.launched.getFlags() & Intent.FLAG_ACTIVITY_NO_ANIMATION) != 0);
     home.clearReveal();
@@ -176,5 +176,46 @@ public class DrawerTest {
     assertEquals(1, home.launches);
     assertEquals("https://example.org/", home.launched.getDataString());
     assertTrue((home.launched.getFlags() & Intent.FLAG_ACTIVITY_NO_ANIMATION) != 0);
+  }
+
+  @Test
+  public void whatsappLaunchesOnReleaseWithoutSecondSlide() {
+    String app = "com.whatsapp/.Main";
+    home.apps.put(app, "WhatsApp");
+    home.put("SwipeRight", app);
+    long now = SystemClock.uptimeMillis();
+    for (int action :
+        new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP}) {
+      assertEquals(0, home.launches);
+      MotionEvent e =
+          MotionEvent.obtain(
+              now, now, action, action == MotionEvent.ACTION_DOWN ? 25 : 210, 360, 0);
+      home.dispatchTouchEvent(e);
+      e.recycle();
+    }
+    assertEquals(1, home.launches);
+    assertEquals("com.whatsapp", home.launched.getComponent().getPackageName());
+    assertNotNull(home.reveal);
+    float position = home.reveal.getTranslationX();
+    assertTrue(position < 0);
+    settle();
+    assertEquals(position, home.reveal.getTranslationX(), .01f);
+    assertEquals(1, home.launches);
+    home.clearReveal();
+    assertEquals(0, home.body.getTranslationX(), .01f);
+  }
+
+  @Test
+  public void androidOnlyOnRightDoesNotChangeLeft() {
+    home.put("SwipeRight", "org.a/.Main");
+    home.put("SwipeLeft", "org.b/.Main");
+    home.put("androidOnly.SwipeRight", "1");
+    swipe(20, 310);
+    assertNull(home.options);
+    assertNull(home.reveal);
+    swipe(310, 20);
+    assertEquals(2, home.launches);
+    assertNotNull(home.options);
+    assertNotNull(home.reveal);
   }
 }

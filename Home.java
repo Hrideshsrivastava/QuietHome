@@ -230,7 +230,6 @@ public class Home extends Activity {
     live = false;
     tracking = false;
     retract(false);
-    if (!dispatched) clearReveal();
     root.removeCallbacks(endCheck);
     if (gate != null) gate.dismiss();
     super.onPause();
@@ -463,7 +462,7 @@ public class Home extends Activity {
           catalog(page);
         }
       } else {
-        if (origin == null || !valid(direction) || on("systemSwipe")) return;
+        if (origin == null || !valid(direction) || systemAnimation(direction)) return;
         pull = appPanel(target);
       }
       stage.addView(pull, -1, -1);
@@ -1669,6 +1668,50 @@ public class Home extends Activity {
     o.showMenu(gestureLabel(k));
   }
 
+  boolean systemAnimation(String gesture) {
+    return on("systemSwipe") || on("androidOnly." + gesture);
+  }
+
+  void swipeAnimations() {
+    LinearLayout b = panel("Swipe animation");
+    tile(
+        b,
+        "All apps  ·  " + (on("systemSwipe") ? "Android only" : "Use individual settings"),
+        () -> {
+          flip("systemSwipe");
+          swipeAnimations();
+        });
+    if (!on("systemSwipe")) {
+      txt(
+          b,
+          "Tap a direction to switch between a finger-tracked preview and Android only.",
+          16,
+          muted);
+      for (String key : gestures) {
+        if (!valid(key) || get(key).equals("Search")) continue;
+        tile(
+            b,
+            gestureLabel(key)
+                + "  ·  "
+                + label(get(key))
+                + "\n       "
+                + (systemAnimation(key) ? "Android only" : "Quiet Home"),
+            () -> {
+              flip("androidOnly." + key);
+              swipeAnimations();
+            });
+      }
+    }
+    txt(
+        b,
+        "Android only skips the preview for external apps. Home, All apps and Settings keep their"
+            + " gestures.",
+        15,
+        muted);
+    primary(tile(b, "Done", this::shortcuts));
+    present(b);
+  }
+
   void shortcuts() {
     LinearLayout b = panel("Gestures");
     txt(b, "Start inside Home, away from the system edges.", 16, muted);
@@ -1692,16 +1735,8 @@ public class Home extends Activity {
     }
     tile(
         b,
-        "Swipe animation  ·  " + (on("systemSwipe") ? "Android only" : "Quiet Home"),
-        () -> {
-          flip("systemSwipe");
-          shortcuts();
-        });
-    txt(
-        b,
-        "Choose Android only if your phone shows a second transition when opening an app.",
-        15,
-        muted);
+        "Swipe animation  ·  " + (on("systemSwipe") ? "Android only" : "By direction"),
+        this::swipeAnimations);
     txt(
         b,
         "Tap between Camera and Phone for All apps. If favorites scroll, swipe up between Camera"
@@ -2277,14 +2312,16 @@ public class Home extends Activity {
 
   FrameLayout stage;
   FrameLayout reveal;
-  boolean dispatched;
   final Runnable dismissReveal = this::clearReveal;
 
   void clearReveal() {
     if (reveal == null) return;
     FrameLayout panel = reveal;
     reveal = null;
-    dispatched = false;
+    body.animate().cancel();
+    body.setTranslationX(0);
+    body.setTranslationY(0);
+    body.setAlpha(1);
     root.removeCallbacks(dismissReveal);
     panel.animate().cancel();
     stage.removeView(panel);
@@ -2314,55 +2351,6 @@ public class Home extends Activity {
     frame.setBackground(glow);
     frame.addView(panel, -1, -1);
     return frame;
-  }
-
-  void revealApp(String k, long durationMs, Schedule.Edge edge) {
-    FrameLayout panel;
-    if (pull != null && k.equals(target) && origin == edge) {
-      panel = pull;
-      pull = null;
-      settle();
-    } else {
-      panel = appPanel(k);
-      panel.setTranslationX(edge.x * stage.getWidth());
-      panel.setTranslationY(edge.y * stage.getHeight());
-      stage.addView(panel, -1, -1);
-    }
-    reveal = panel;
-    long duration = finishTime(panel);
-    android.view.animation.PathInterpolator easing =
-        new android.view.animation.PathInterpolator(.2f, .65f, .25f, 1);
-    panel
-        .getChildAt(0)
-        .animate()
-        .translationX(0)
-        .translationY(0)
-        .alpha(1)
-        .setDuration(duration)
-        .setInterpolator(easing)
-        .start();
-    panel
-        .animate()
-        .translationX(0)
-        .translationY(0)
-        .setDuration(duration)
-        .setInterpolator(easing)
-        .withEndAction(
-            () -> {
-              if (panel != reveal) return;
-              if (!live
-                  || !visible(k)
-                  || !apps.containsKey(k)
-                  || (dialog != null && dialog.isShowing())) {
-                clearReveal();
-                return;
-              }
-              // Keep the panel behind the opening window until Android hides Home.
-              dispatched = true;
-              root.postDelayed(dismissReveal, 1200);
-              launchApp(k, durationMs, true);
-            })
-        .start();
   }
 
   void open(String k) {
@@ -2668,11 +2656,16 @@ public class Home extends Activity {
       duration(k);
       return;
     }
-    boolean customSwipe = !launchSwipe.isEmpty() && !on("systemSwipe");
-    Schedule.Edge edge = Schedule.edge(launchSwipe, customSwipe && motion());
+    boolean customSwipe = !launchSwipe.isEmpty() && !systemAnimation(launchSwipe);
     launchSwipe = "";
-    if (edge != null && stage.isLaidOut()) revealApp(k, durationMs, edge);
-    else launchApp(k, durationMs, customSwipe);
+    // Dispatch on release. Hold the last drag frame while Android takes over.
+    // A prompt may already have dismissed the preview. Never replay it.
+    if (customSwipe && pull != null && k.equals(target)) {
+      reveal = pull;
+      pull = null;
+      root.postDelayed(dismissReveal, 1200);
+    }
+    launchApp(k, durationMs, customSwipe);
   }
 
   void launchApp(String k, long durationMs, boolean suppressTransition) {
