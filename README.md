@@ -1,4 +1,4 @@
-# Quiet Home 0.2.2
+# Quiet Home 0.2.3
 
 Android 14–16 preview. The package and signer match 0.1 and 0.2.0. The 0.2.0 updater points at an obsolete repository. Install over the previous version without uninstalling. Keep the signing key backed up outside Git.
 
@@ -30,7 +30,7 @@ Build verification covered APK v3 signature, manifest inspection and 5,760 local
 
 ## Updates on phones
 
-Install 0.2.2 once on each phone. In All apps → Settings → App updates, allow Quiet Home as an installation source and enable automatic updates. After returning from Android settings reopen App updates. An unmetered background check runs roughly twice daily when the battery permits. Scheduling resumes when Home opens after reboot. Android may require confirmation. Use Check and install latest while the launcher is open if prompted. To stop automatic checks disable the toggle. Revoke installation access in Android settings if desired.
+Install 0.2.3 once on each phone. In All apps → Settings → App updates, allow Quiet Home as an installation source and enable automatic updates. After returning from Android settings reopen App updates. An unmetered background check runs roughly twice daily when the battery permits. Scheduling resumes when Home opens after reboot. Android may require confirmation. Use Check and install latest while the launcher is open if prompted. To stop automatic checks disable the toggle. Revoke installation access in Android settings if desired.
 
 The app requests Internet, network state and installer permissions. Network requests expose ordinary connection metadata to GitHub. No launcher preferences or app lists are uploaded. The installer verifies the exact package, increasing version code and matching certificate before submitting a full APK to Android. Updates may restart the launcher.
 
@@ -40,7 +40,7 @@ The public Hrideshsrivastava/QuietHome repository hosts the source and GitHub Re
 
 For first-time provisioning with owner GitHub CLI access, run bash setup-github.sh from this directory. It expects ../private-signing/QuietHome.p12 and ../private-signing/password, or set SIGNING_DIR to their directory. Back these up securely. The script sets SIGNING_KEY and STORE_PASS as encrypted repository secrets. The workflow publishes with the built-in GitHub Actions token. Restrict workflow and tag changes to trusted maintainers.
 
-For later releases increase versionCode and versionName in AndroidManifest.xml, update RELEASE.md with public notes, commit and push main. Push the matching tag, for example git tag v0.2.3 followed by git push origin v0.2.3. Alternatively run Publish Quiet Home from Actions on main after changing the versions. The workflow tests, signs, verifies and publishes APK, checksum and version.txt. Do not reuse version codes. Roll back by releasing fixed code with a higher version.
+For later releases increase versionCode and versionName in AndroidManifest.xml, update RELEASE.md with public notes, commit and push main. Push the matching tag, for example git tag v0.2.4 followed by git push origin v0.2.4. Alternatively run Publish Quiet Home from Actions on main after changing the versions. The workflow tests, signs, verifies and publishes APK, checksum and version.txt. Do not reuse version codes. Roll back by releasing fixed code with a higher version.
 
 Verify the Actions run, public release assets, and an upgrade on a test phone with saved favorites before broad deployment. Local tests cover schedule boundaries, signature continuity and simulated publication. Cloud publication and Android installation still need live verification.
 

@@ -21,7 +21,15 @@ jobs:
         run: |
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          sdk="${ANDROID_HOME:-$RUNNER_TEMP/sdk}"
+          if [[ ! -x "$sdk/build-tools/35.0.0/d8" || ! -f "$sdk/platforms/android-35/android.jar" ]]; then
+            for archive in build-tools_r35_linux platform-35_r02; do
+              curl --retry 3 -fsSL "https://dl.google.com/android/repository/$archive.zip" -o "$RUNNER_TEMP/$archive.zip"
+              unzip -qo "$RUNNER_TEMP/$archive.zip" -d "$RUNNER_TEMP/sdk35"
+            done
+            echo "BUILD_TOOLS=$RUNNER_TEMP/sdk35/android-15" >> "$GITHUB_ENV"
+            echo "ANDROID_JAR=$RUNNER_TEMP/sdk35/android-35/android.jar" >> "$GITHUB_ENV"
+          fi
           javac -d "$RUNNER_TEMP/tests" Schedule.java ScheduleTest.java
           java -cp "$RUNNER_TEMP/tests" app.quiethome.launcher.ScheduleTest
       - name: Build and verify signed release
