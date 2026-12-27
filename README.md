@@ -1,4 +1,4 @@
-# Quiet Home 0.6.6
+# Quiet Home 0.7.0
 
 Android 14–16 preview. The package and signer match 0.1 and 0.2.0. The 0.2.0 updater points at an obsolete repository. Install over the previous version without uninstalling. Keep the signing key backed up outside Git.
 
@@ -17,11 +17,23 @@ Swipe left opens the drawer from the right by default. Change it under Gestures 
 3. All apps → Settings → Appearance cycles themes and previews changes. Use Reduce motion to disable the entrance animation and moving landscape.
 4. Choose Make default from Settings when ready. Android Settings → Apps → Default apps → Home app lets you switch back. If Home is inaccessible, swipe down twice and open the system gear.
 5. Hold an app → Launch rules. Try a three-second practice countdown before enabling a pause. In Weekly schedule tap days and use the clock pickers. A Monday 10 PM to 7 AM rule continues into Tuesday. Tap any schedule to change it.
-6. By default, rules apply only to launches through Quiet Home while it is default and rules are enabled. Recents, notifications, links and external launches bypass them. Mark essential apps before testing. Do not rely on this preview to enforce restrictions or for safety-critical access. Settings → Pause all interventions provides a bypass.
+6. Mark essential apps before testing. Use Settings → Timers & focus → Pause all interventions to suspend checks.
 
-## Foreground sessions (optional)
+## Compatibility mode (default)
 
-In Settings, search for Strict mode or open Timers & focus. The default is elapsed time. Switching to Strict mode ends the current reminder. With Quiet Home selected as Home, enable Quiet Home timers in Android Accessibility. If Android disallows this service, elapsed reminders remain available. Check the status in Strict mode. Switching back disables the service.
+On first use and when upgrading from 0.6.x, Quiet Home selects Compatibility mode and asks its own Accessibility service to disable itself if connected. Existing launch rules, foreground balances and daily totals are kept. Later mode selections persist. A disabled service may still be listed under downloaded accessibility services. Check its Android toggle if a payment app reports it. Follow any restart request from the phone. Compatibility with payment apps is not guaranteed.
+
+1. Set Quiet Home as the default launcher. Open Settings → Timers & focus → Compatibility mode. Grant Usage Access to Quiet Home, and allow notifications. Without Usage Access, new timed launches use elapsed reminders. Notifications must be enabled for external prompts.
+2. Hold an installed app → Launch rules → Choose session length. Set a daily budget or cooldown if desired. Opening from Home respects delays. A remaining foreground balance resumes automatically. Review balances in Sessions & daily usage.
+3. A visible foreground service checks Android usage events about every two seconds while awake. Usage Access permits access to device-wide app activity. Quiet Home uses foreground, screen and keyguard events to count time in configured apps. It saves totals, balances and cooldowns locally without keeping an event log or transmitting activity. The service uses no Accessibility functions or overlays.
+4. A link or notification can open the app directly. When a new session is needed, use the +5 or +15 minute notification actions to stay there or tap the reminder for other options. External opens and over-limit use can continue if reminders are ignored. Only launches from Quiet Home enforce blocks. Browser tabs cannot be distinguished.
+5. To stop the service, switch to elapsed reminders or Strict mode. Android Usage Access can be revoked separately in system settings. Erasing session data also clears shared Strict mode balances.
+
+Usage events can arrive late or be missed. Multi-window use, power management and OEM restrictions may interrupt tracking. Unknown intervals over a minute are skipped. Return Home to restart tracking if Android stops the service. Test with a nonessential app first.
+
+## Strict mode (optional)
+
+In Settings, search for Strict mode or open Timers & focus. Switching to Strict mode ends the current reminder. With Quiet Home selected as Home, enable Quiet Home timers in Android Accessibility. If Android disallows this service, elapsed reminders remain available. Check the status in Strict mode. Switching back disables the service.
 
 Hold an installed app → Launch rules → Choose session length. Opening through Home still uses the configured delay. Other entry points such as links, Recents and notifications open normally. The service observes the package coming forward and asks for a duration over the destination if needed. A running balance resumes. It cannot tell which URL or browser tab is open. Use browser-wide limits with care. Saved websites and pinned shortcuts retain launcher rules and can also encounter a separate host browser rule.
 
@@ -66,7 +78,7 @@ Build verification covered APK v3 signature, manifest inspection and 5,760 local
 
 ## Updates on phones
 
-Install 0.6.6 once on each phone. In All apps → Settings → App updates, allow Quiet Home as an installation source and enable automatic updates. After returning from Android settings reopen App updates. An unmetered background check runs roughly twice daily when the battery permits. Scheduling resumes when Home opens after reboot. Android may require confirmation. Use Check and install latest while the launcher is open if prompted. To stop automatic checks disable the toggle. Revoke installation access in Android settings if desired.
+Install 0.7.0 once on each phone. In All apps → Settings → App updates, allow Quiet Home as an installation source and enable automatic updates. After returning from Android settings reopen App updates. An unmetered background check runs roughly twice daily when the battery permits. Scheduling resumes when Home opens after reboot. Android may require confirmation. Use Check and install latest while the launcher is open if prompted. To stop automatic checks disable the toggle. Revoke installation access in Android settings if desired.
 
 The app requests Internet, network state and installer permissions. Network requests expose ordinary connection metadata to GitHub. No launcher preferences or app lists are uploaded. The installer verifies the exact package, increasing version code and matching certificate before submitting a full APK to Android. Updates may restart the launcher.
 
@@ -76,7 +88,7 @@ The public Hrideshsrivastava/QuietHome repository hosts the source and GitHub Re
 
 For first-time provisioning with owner GitHub CLI access, run bash setup-github.sh from this directory. It expects ../private-signing/QuietHome.p12 and ../private-signing/password, or set SIGNING_DIR to their directory. Back these up securely. The script sets SIGNING_KEY and STORE_PASS as encrypted repository secrets. The workflow publishes with the built-in GitHub Actions token. Restrict workflow and tag changes to trusted maintainers.
 
-For later releases increase versionCode and versionName in AndroidManifest.xml, update RELEASE.md with public notes, commit and push main. Push the matching tag, for example git tag v0.6.6 followed by git push origin v0.6.6. Alternatively run Publish Quiet Home from Actions on main after changing the versions. The workflow tests, signs, verifies and publishes APK, checksum and version.txt. Do not reuse version codes. Roll back by releasing fixed code with a higher version.
+For later releases increase versionCode and versionName in AndroidManifest.xml, update RELEASE.md with public notes, commit and push main. Push the matching tag, for example git tag v0.7.0 followed by git push origin v0.7.0. Alternatively run Publish Quiet Home from Actions on main after changing the versions. The workflow tests, signs, verifies and publishes APK, checksum and version.txt. Do not reuse version codes. Roll back by releasing fixed code with a higher version.
 
 Verify the Actions run, public release assets, and an upgrade on a test phone with saved favorites before broad deployment. Local tests cover schedule boundaries, signature continuity and simulated publication. Android installation still needs device verification.
 

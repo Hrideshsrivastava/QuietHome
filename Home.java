@@ -123,6 +123,11 @@ public class Home extends Activity {
   public void onCreate(Bundle b) {
     super.onCreate(b);
     p = getSharedPreferences("home", 0);
+    if (!p.contains("mode")) {
+      p.edit().putString("mode", "compat").putString("strict", "").apply();
+      if (Focus.service != null) Focus.service.disableSelf();
+    }
+    readUsageRequest(getIntent());
     root = box(false);
     getWindow().setDecorFitsSystemWindows(false);
     root.setOnApplyWindowInsetsListener(
@@ -213,6 +218,8 @@ public class Home extends Activity {
 
   protected void onNewIntent(Intent i) {
     super.onNewIntent(i);
+    readUsageRequest(i);
+    root.post(this::handleUsageRequest);
     tracking = false;
     retract(false);
     clearReveal();
@@ -246,9 +253,19 @@ public class Home extends Activity {
     held = isHome();
     if (!held && on("active")) put("active", "");
     if (held && !on("seen")) {
-      show(false);
       put("seen", "1");
       put("active", "1");
+      show(false);
+    }
+    syncUsage();
+    if (returnFromUsage) {
+      returnFromUsage = false;
+      show(false);
+      root.postDelayed(
+          () -> {
+            if (live) compatibilitySettings();
+          },
+          350);
     }
     if (pendingSession != null) {
       String k = pendingSession;
@@ -412,6 +429,7 @@ public class Home extends Activity {
                     if (!live) return;
                     if (!drawer && (changed || expired)) show(false);
                     else if (drawer && changed) filter();
+                    handleUsageRequest();
                     if (webRefresh) {
                       webRefresh = false;
                       addHome(true);
@@ -970,6 +988,20 @@ public class Home extends Activity {
         && visible(SessionAlarm.key(this)))
       button(page, "◷  Manage session", 15, accent, () -> sessionPanel(SessionAlarm.key(this)))
           .setGravity(17);
+    if (held && compat() && on("active") && !Compatibility.granted(this) && !on("dismissUsage")) {
+      LinearLayout setup = box(true);
+      page.addView(setup);
+      button(setup, "Set up Usage Access", 15, accent, this::compatibilitySettings);
+      button(
+          setup,
+          "Later",
+          14,
+          muted,
+          () -> {
+            put("dismissUsage", "1");
+            show(false);
+          });
+    }
     int count = 0;
     for (String k : pins())
       if (visible(k)) {
@@ -2077,10 +2109,10 @@ public class Home extends Activity {
           "Stop block",
           () -> menu("End this block early?", "End block", () -> until("block" + id, 0)));
     if (!site(k) && !websites.containsKey(k)) {
-      if (strictApp(k)) {
+      if (foregroundApp(k)) {
         limitOption(o, k, "budget", "Daily budget");
         if (promptForTime(id)) limitOption(o, k, "cooldown", "Cooldown");
-      } else o.add("Strict mode & daily limits", this::focusSettings);
+      } else o.add("Compatibility mode & daily limits", this::compatibilitySettings);
     }
     if (promptForTime(id)) o.add("Timer settings", this::timerSettings);
     o.add("Weekly schedule", () -> schedule(id));
@@ -2088,7 +2120,11 @@ public class Home extends Activity {
     o.showMenu(
         label(k)
             + (websites.containsKey(k) ? " · Shared browser rules" : "")
-            + (allowed(k) ? (strictApp(k) ? " · Strict" : " · Launcher only") : " · Inactive"));
+            + (allowed(k)
+                ? (foregroundApp(k)
+                    ? (compat() ? " · Compatibility" : " · Strict")
+                    : " · Launcher only")
+                : " · Inactive"));
   }
 
   String pretty(LocalTime time) {
@@ -2486,7 +2522,7 @@ public class Home extends Activity {
   void duration(String k) {
     LinearLayout b = panel("How long do you need?");
     txt(b, label(k), 20, accent);
-    boolean foreground = strictApp(k);
+    boolean foreground = foregroundApp(k);
     String current = foreground ? "" : SessionAlarm.key(this);
     if (!current.isEmpty() && SessionAlarm.left(this) > 0) {
       if (current.equals(k))
@@ -2561,6 +2597,13 @@ public class Home extends Activity {
 
   public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
     super.onRequestPermissionsResult(code, permissions, results);
+    if (code == 309) {
+      root.post(
+          () -> {
+            if (live) compatibilitySettings();
+          });
+      return;
+    }
     if (live && code == 306 && pendingSession != null) {
       String k = pendingSession;
       pendingSession = null;
@@ -2571,23 +2614,27 @@ public class Home extends Activity {
     }
   }
 
-  void overrideMenu(LinearLayout b, String k) {
+  LinearLayout overrideMenu(LinearLayout b, String k) {
     TextView toggle = button(b, "More options  ▾", 15, muted, () -> {});
-    TextView bypass = tile(b, "Override once  ·  5 min", () -> override(k));
-    bypass.setVisibility(View.GONE);
+    LinearLayout extra = box(false);
+    b.addView(extra);
+    tile(extra, "Override once  ·  5 min", () -> override(k));
+    extra.setVisibility(View.GONE);
     toggle.setOnClickListener(
         v -> {
-          boolean open = bypass.getVisibility() != 0;
-          bypass.setVisibility(open ? 0 : 8);
+          boolean open = extra.getVisibility() != View.VISIBLE;
+          extra.setVisibility(open ? View.VISIBLE : View.GONE);
           toggle.setText(open ? "Less  ▴" : "More options  ▾");
         });
+    return extra;
   }
 
   void override(String k) {
     close();
-    if (!live || !strictApp(k) || !apps.containsKey(k)) return;
+    if (!live || !foregroundApp(k) || !apps.containsKey(k)) return;
     launchSwipe = "";
-    Focus.allowOnce(pkg(k));
+    if (compat()) Compatibility.allowOnce(pkg(k));
+    else Focus.allowOnce(pkg(k));
     launchApp(k, 0, null);
   }
 
@@ -2619,7 +2666,7 @@ public class Home extends Activity {
       if (!on("skip" + id))
         for (String s : items("weekly" + id))
           if (Schedule.inside(s, LocalDateTime.now())) reason += "\nWeekly · " + summary(s);
-      if (strictApp(k)) {
+      if (foregroundApp(k)) {
         SharedPreferences d = Focus.data(this);
         if (d.getLong("cool" + id, 0) > System.currentTimeMillis()) reason = "Cooling down";
         if (number("budget" + id) > 0
@@ -2631,7 +2678,7 @@ public class Home extends Activity {
         Options o = new Options();
         o.add("Home", () -> show(false));
         o.add("Settings", this::settings);
-        if (strictApp(k))
+        if (foregroundApp(k))
           o.add(
               "More options  ▾",
               () ->
@@ -2653,10 +2700,19 @@ public class Home extends Activity {
         return;
       }
     }
+    if (step < 3
+        && compat()
+        && foregroundApp(k)
+        && allowed(k)
+        && promptForTime(id)
+        && Focus.data(this).getLong("left" + id, -1) == 0) {
+      expiredUsage(k);
+      return;
+    }
     if (allowed(k)
         && step < 3
         && promptForTime(id)
-        && (!strictApp(k) || Focus.data(this).getLong("left" + id, -1) < 0)) {
+        && (!foregroundApp(k) || Focus.data(this).getLong("left" + id, -1) < 0)) {
       duration(k);
       return;
     }
@@ -2697,7 +2753,7 @@ public class Home extends Activity {
       toast("Unable to open " + label(k));
       return;
     }
-    if (durationMs > 0 && allowed(k) && strictApp(k)) {
+    if (durationMs > 0 && allowed(k) && foregroundApp(k)) {
       Focus.data(this).edit().putLong("left" + pkg(k), durationMs).apply();
     } else if (durationMs > 0 && allowed(k)) {
       try {
@@ -2757,7 +2813,7 @@ public class Home extends Activity {
     next.setGravity(17);
     next.setEnabled(false);
     next.setAlpha(.45f);
-    if (k != null && strictApp(k)) overrideMenu(b, k);
+    if (k != null && foregroundApp(k)) overrideMenu(b, k);
     button(b, "Cancel", 16, muted, this::close).setGravity(17);
     present(b);
     gate = dialog;
@@ -2849,6 +2905,8 @@ public class Home extends Activity {
 
   void timerSettings() {
     Options o = new Options();
+    o.add("Compatibility mode", this::compatibilitySettings);
+    o.add("Strict mode", this::focusSettings);
 
     if (!SessionAlarm.key(this).isEmpty())
       o.add("Manage current session", () -> sessionPanel(SessionAlarm.key(this)));
@@ -2875,19 +2933,249 @@ public class Home extends Activity {
     o.showMenu("Session timers");
   }
 
-  boolean strictApp(String k) {
-    return Focus.ready()
+  boolean foregroundApp(String k) {
+    return (Focus.ready() || usageReady())
         && !site(k)
         && !websites.containsKey(k)
         && p.getStringSet("eligible", Collections.emptySet()).contains(pkg(k));
   }
 
   void registerApps() {
-    if (!on("strict")) return;
+    if (!on("strict") && !(compat() && Compatibility.granted(this))) return;
     Set<String> ids = new HashSet<>();
     for (String k : apps.keySet())
       if (!site(k) && !websites.containsKey(k) && !safe.contains(pkg(k))) ids.add(pkg(k));
     p.edit().putStringSet("eligible", ids).putInt("focusAccent", accent).apply();
+  }
+
+  String usageRequest;
+  boolean returnFromUsage;
+  boolean usageStarting;
+
+  void readUsageRequest(Intent i) {
+    if (Compatibility.OPEN.equals(i.getAction())) usageRequest = i.getStringExtra("id");
+  }
+
+  void handleUsageRequest() {
+    if (usageRequest == null || !live) return;
+    String id = usageRequest;
+    usageRequest = null;
+    if (id.isEmpty()) {
+      compatibilitySettings();
+      return;
+    }
+    for (String k : apps.keySet()) {
+      if (!pkg(k).equals(id) || !visible(k) || !foregroundApp(k) || !allowed(k)) continue;
+      if (Compatibility.running != null
+          && Compatibility.running.limit(id) == Schedule.Gate.BUDGET) {
+        rules(k);
+        return;
+      }
+      if (promptForTime(id) && Focus.data(this).getLong("left" + id, -1) <= 0) {
+        if (Focus.data(this).getLong("left" + id, -1) == 0) expiredUsage(k);
+        else duration(k);
+      } else rules(k);
+      return;
+    }
+    compatibilitySettings();
+  }
+
+  void expiredUsage(String k) {
+    LinearLayout b = panel("Time is up");
+    String id = pkg(k);
+    txt(b, label(k), 21, accent);
+    txt(
+        b,
+        "Compatibility mode reminds you. You can still open apps outside Quiet Home.",
+        15,
+        muted);
+    primary(
+        tile(
+            b,
+            "Leave app",
+            () -> {
+              Focus.data(this).edit().remove("left" + id).apply();
+              close();
+              show(false);
+            }));
+    tile(
+        b,
+        "Block for…",
+        () ->
+            minutes(
+                "Minutes",
+                30,
+                1440,
+                n -> {
+                  until("block" + id, n);
+                  Focus.data(this).edit().remove("left" + id).apply();
+                  show(false);
+                }));
+    LinearLayout extra = overrideMenu(b, k);
+    LinearLayout extensions = box(true);
+    extra.addView(extensions, 0);
+    for (int n : new int[] {1, 5, 10})
+      button(
+          extensions,
+          "+" + n + " min",
+          16,
+          accent,
+          () -> {
+            close();
+            launchTimed(k, n * 60000L);
+          });
+    present(b);
+    gate = dialog;
+  }
+
+  boolean compat() {
+    return Compatibility.selected(p);
+  }
+
+  boolean usageReady() {
+    return compat() && Compatibility.running != null && Compatibility.ready(this);
+  }
+
+  void syncUsage() {
+    if (!live) return;
+    if (!held || !compat() || !on("active") || !Compatibility.granted(this)) {
+      if (Compatibility.running != null || usageStarting) Compatibility.stop(this);
+      usageStarting = false;
+      return;
+    }
+    if (Compatibility.running != null || usageStarting) return;
+    usageStarting = true;
+    try {
+      startForegroundService(new Intent(this, Compatibility.class));
+      root.postDelayed(
+          () -> {
+            usageStarting = false;
+            if (live && compat() && Compatibility.running == null)
+              toast("Usage timer stopped · Check Compatibility mode");
+          },
+          1500);
+    } catch (RuntimeException unavailable) {
+      usageStarting = false;
+      toast("Usage timer unavailable · Using elapsed reminders");
+    }
+  }
+
+  void selectMode(String mode) {
+    if (!mode.equals("compat")) Compatibility.stop(this);
+    if (!mode.equals("strict")) {
+      Focus.home();
+      if (Focus.service != null) Focus.service.disableSelf();
+    }
+    p.edit().putString("mode", mode).putString("strict", mode.equals("strict") ? "1" : "").apply();
+    if (mode.equals("elapsed")) p.edit().remove("eligible").apply();
+    if (!mode.equals("elapsed")) {
+      SessionAlarm.clear(this);
+      put("active", "1");
+      registerApps();
+    }
+    syncUsage();
+    show(false);
+  }
+
+  void compatibilitySettings() {
+    LinearLayout b = panel("Compatibility mode");
+    boolean granted = Compatibility.granted(this);
+    String status =
+        !compat()
+            ? "Off"
+            : !held
+                ? "Choose Quiet Home as default"
+                : !on("active")
+                    ? "Launch rules off"
+                    : !granted
+                        ? "Usage Access needed · Elapsed reminders"
+                        : left("pause") > 0
+                            ? "Rules paused"
+                            : usageReady()
+                                ? "On · Foreground time"
+                                : usageStarting
+                                    ? "Starting timers…"
+                                    : "Timer stopped · Elapsed reminders";
+    txt(b, status, 17, accent);
+    txt(
+        b,
+        "Android Usage Access reports which app is in front. Only configured apps count toward"
+            + " local timers and daily totals. A persistent notification keeps timers running.",
+        16,
+        ink);
+    txt(
+        b,
+        "No Accessibility or overlays. Links and reminders use notifications. Limits are enforced"
+            + " only when opening from Quiet Home.",
+        15,
+        muted);
+    if (!held) tile(b, "Make default", this::chooser);
+    else if (!compat() || !on("active"))
+      primary(
+          tile(
+              b,
+              "Use Compatibility mode",
+              () -> {
+                selectMode("compat");
+                compatibilitySettings();
+              }));
+    else {
+      TextView access =
+          tile(
+              b,
+              granted ? "Usage Access  ·  Allowed" : "Allow Usage Access",
+              () -> {
+                close();
+                returnFromUsage = true;
+                Intent intent =
+                    new Intent(
+                        Settings.ACTION_USAGE_ACCESS_SETTINGS,
+                        Uri.parse("package:" + getPackageName()));
+                try {
+                  startActivity(intent);
+                } catch (RuntimeException e) {
+                  start(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+                }
+              });
+      if (!granted) primary(access);
+      if (granted && !usageReady() && !usageStarting)
+        tile(
+            b,
+            "Restart timers",
+            () -> {
+              syncUsage();
+              compatibilitySettings();
+            });
+      if (!getSystemService(NotificationManager.class).areNotificationsEnabled())
+        tile(
+            b,
+            "Allow notifications for time limits",
+            () -> {
+              close();
+              requestPermissions(
+                  new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 309);
+            });
+      tile(b, "Sessions & daily usage", this::balances);
+      tile(
+          b,
+          "Use elapsed reminders",
+          () -> {
+            selectMode("elapsed");
+            compatibilitySettings();
+          });
+    }
+    tile(
+        b,
+        "Erase session and usage data",
+        () ->
+            menu(
+                "Erase all foreground timers and daily totals?",
+                "Erase",
+                () -> {
+                  Focus.clear(this);
+                  compatibilitySettings();
+                }));
+    present(b);
   }
 
   void focusSettings() {
@@ -2895,7 +3183,7 @@ public class Home extends Activity {
     txt(
         b,
         !on("strict")
-            ? "Off · Elapsed reminders"
+            ? (compat() ? "Off · Compatibility selected" : "Off · Elapsed reminders")
             : Focus.ready()
                 ? "On · Foreground time"
                 : !held
@@ -2925,10 +3213,7 @@ public class Home extends Activity {
               b,
               "Enable strict mode",
               () -> {
-                SessionAlarm.clear(this);
-                put("strict", "1");
-                put("active", "1");
-                registerApps();
+                selectMode("strict");
                 close();
                 if (Focus.service == null)
                   start(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
@@ -2961,10 +3246,7 @@ public class Home extends Activity {
           b,
           "Use elapsed reminders",
           () -> {
-            put("strict", "");
-            Focus.home();
-            p.edit().remove("eligible").apply();
-            if (Focus.service != null) Focus.service.disableSelf();
+            selectMode("elapsed");
             focusSettings();
           });
     }
@@ -3189,13 +3471,17 @@ public class Home extends Activity {
         });
     o.section("Shortcuts", "chrome web apps links website");
     o.add("Shortcuts", () -> addHome(true));
-    o.section("Timers & focus", "accessibility override extension foreground usage");
+    o.section("Timers & focus", "usage access banking foreground permissions");
+    o.add(
+        "Compatibility mode  ·  " + (!compat() ? "Off" : usageReady() ? "On" : "Setup"),
+        this::compatibilitySettings);
+    o.tags = "accessibility override extension foreground";
     o.add(
         "Strict mode  ·  " + (Focus.ready() ? "On" : on("strict") ? "Setup" : "Off"),
         this::focusSettings);
     o.tags = "notification alarm session daily usage";
     o.add("Session timers", this::timerSettings);
-    if (on("strict")) o.add("Sessions & daily usage", this::balances);
+    if (on("strict") || compat()) o.add("Sessions & daily usage", this::balances);
     o.tags = "";
     o.add("Today priority", this::today);
     o.tags = "budget limit schedule cooldown block delay";
@@ -3212,11 +3498,15 @@ public class Home extends Activity {
                 on("active") ? "Turn off rules" : "Reactivate",
                 () -> {
                   flip("active");
+                  syncUsage();
                   if (!on("active")) SessionAlarm.clear(this);
                   settings();
                 });
           for (String k : apps.keySet()) if (visible(k)) r.add(label(k), () -> rules(k));
-          r.showMenu(Focus.ready() ? "Launch rules · Strict mode" : "Launch rules · Home only");
+          r.showMenu(
+              Focus.ready()
+                  ? "Launch rules · Strict mode"
+                  : usageReady() ? "Launch rules · Compatibility" : "Launch rules · Home only");
         });
     o.tags = "";
     o.add(
@@ -3322,7 +3612,9 @@ public class Home extends Activity {
                   if (i == 1) put("today", "");
                   if (i >= 2) {
                     SessionAlarm.clear(this);
+                    Compatibility.stop(this);
                     Focus.clear(this);
+                    put("mode", "compat");
                     put("strict", "");
                     p.edit().remove("eligible").apply();
                     if (Focus.service != null) Focus.service.disableSelf();

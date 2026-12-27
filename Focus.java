@@ -72,6 +72,10 @@ public final class Focus extends AccessibilityService {
 
   protected void onServiceConnected() {
     p = SessionAlarm.prefs(this);
+    if (Compatibility.selected(p)) {
+      disableSelf();
+      return;
+    }
     d = data(this);
     service = this;
     if (!registered) {
@@ -116,7 +120,8 @@ public final class Focus extends AccessibilityService {
   }
 
   boolean enabled() {
-    return on("strict")
+    return !Compatibility.selected(p)
+        && on("strict")
         && on("active")
         && !future("pause")
         && getSystemService(RoleManager.class).isRoleHeld(RoleManager.ROLE_HOME);

@@ -2,6 +2,7 @@ package app.quiethome.launcher;
 
 import static org.junit.Assert.*;
 
+import android.app.usage.UsageEvents.Event;
 import android.content.Intent;
 import android.os.*;
 import android.view.*;
@@ -179,5 +180,102 @@ public class DrawerTest {
     home.open("org.a/.Main");
     assertEquals(2, home.launches);
     assertNull(home.options);
+  }
+
+  @Test
+  public void defaultAndFallback() {
+    assertTrue(home.compat());
+    assertFalse(home.on("strict"));
+    assertFalse(home.foregroundApp("org.a/.Main"));
+    home.compatibilitySettings();
+    assertTrue(home.dialog.isShowing());
+    home.close();
+    home.selectMode("elapsed");
+    assertFalse(home.compat());
+    home.selectMode("strict");
+    assertTrue(home.on("strict"));
+    assertFalse(home.compat());
+    home.selectMode("compat");
+    assertTrue(home.compat());
+    assertFalse(home.on("strict"));
+  }
+
+  @Test
+  public void usageEventsPauseAndResumeIndependently() {
+    Compatibility tracker = Robolectric.buildService(Compatibility.class).create().get();
+    tracker
+        .prefs
+        .edit()
+        .putStringSet(
+            "eligible", new java.util.HashSet<>(java.util.Arrays.asList("org.a", "org.b")))
+        .apply();
+    home.put("timedorg.a", "1");
+    home.put("timedorg.b", "1");
+    tracker.data.edit().putLong("leftorg.a", 60000).putLong("leftorg.b", 30000).apply();
+    long t = tracker.accounted;
+    tracker.asleep = tracker.locked = false;
+    tracker.event(Event.ACTIVITY_RESUMED, "org.a", t);
+    tracker.event(Event.ACTIVITY_PAUSED, "org.a", t + 10000);
+    tracker.event(Event.ACTIVITY_RESUMED, "org.b", t + 11000);
+    tracker.event(Event.SCREEN_NON_INTERACTIVE, null, t + 16000);
+    tracker.event(Event.KEYGUARD_SHOWN, null, t + 17000);
+    tracker.event(Event.SCREEN_INTERACTIVE, null, t + 31000);
+    tracker.event(Event.KEYGUARD_HIDDEN, null, t + 34000);
+    tracker.event(Event.ACTIVITY_RESUMED, "org.a", t + 39000);
+    tracker.advance(t + 42000);
+    assertEquals(47000, tracker.data.getLong("leftorg.a", 0));
+    assertEquals(20000, tracker.data.getLong("leftorg.b", 0));
+    tracker.event(Event.ACTIVITY_RESUMED, "unrelated", t + 42000);
+    tracker.advance(t + 52000);
+    assertFalse(tracker.data.contains("usedunrelated"));
+    assertEquals(47000, tracker.data.getLong("leftorg.a", 0));
+    tracker.onDestroy();
+  }
+
+  @Test
+  public void usageLimitsAndExternalOpen() {
+    Compatibility tracker = Robolectric.buildService(Compatibility.class).create().get();
+    tracker.prefs.edit().putStringSet("eligible", java.util.Collections.singleton("org.a")).apply();
+    home.put("timedorg.a", "1");
+    tracker.asleep = tracker.locked = false;
+    long t = tracker.accounted;
+    tracker.event(Event.ACTIVITY_RESUMED, "org.a", t);
+    tracker.notifyLimit();
+    assertEquals("Choose a session length", tracker.lastAlert);
+    assertEquals(0, home.launches);
+    tracker.grant("org.b", 5);
+    assertFalse(tracker.data.contains("leftorg.b"));
+    tracker.grant("org.a", 5);
+    assertEquals(300000, tracker.data.getLong("leftorg.a", 0));
+    assertEquals(0, home.launches);
+    tracker.accounted = t;
+    tracker.data.edit().putLong("usedorg.a", 0).apply();
+    tracker.data.edit().putLong("leftorg.a", 5000).apply();
+    tracker.advance(t + 6000);
+    tracker.notifyLimit();
+    assertEquals(0, tracker.data.getLong("leftorg.a", -1));
+    assertEquals("Time is up", tracker.lastAlert);
+    home.put("budgetorg.a", "1");
+    tracker.advance(t + 61000);
+    tracker.notifyLimit();
+    assertEquals("Daily limit reached", tracker.lastAlert);
+    home.put("essentialorg.a", "1");
+    tracker.advance(t + 91000);
+    assertEquals(61000, tracker.data.getLong("usedorg.a", 0));
+    tracker.onDestroy();
+  }
+
+  @Test
+  public void migrationKeepsTimersButDoesNotActivateAccessibility() {
+    home.p.edit().remove("mode").putString("strict", "1").putString("budgetorg.a", "30").apply();
+    Focus.data(home).edit().putLong("leftorg.a", 45678).apply();
+    TestHome upgraded = Robolectric.buildActivity(TestHome.class).setup().get();
+    assertTrue(upgraded.compat());
+    assertFalse(upgraded.on("strict"));
+    assertEquals(45678, Focus.data(upgraded).getLong("leftorg.a", 0));
+    assertEquals(30, upgraded.number("budgetorg.a"));
+    upgraded.selectMode("elapsed");
+    TestHome again = Robolectric.buildActivity(TestHome.class).setup().get();
+    assertFalse(again.compat());
   }
 }

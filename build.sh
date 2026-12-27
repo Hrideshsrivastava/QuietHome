@@ -7,9 +7,9 @@ mkdir "$out/classes"
 "$b/aapt2" compile --dir res -o "$out/res.zip"
 "$b/aapt2" link --java "$out" -I "$a" --manifest AndroidManifest.xml -o "$out/app.apk" "$out/res.zip"
 if [ -n "${ECJ:-}" ]; then
- java -jar "$ECJ" -1.8 -nowarn -bootclasspath "$a:$b/core-lambda-stubs.jar" -d "$out/classes" Home.java Focus.java Schedule.java Updates.java SessionAlarm.java Sky.java Scene.java Weather.java "$out/app/quiethome/launcher/R.java"
+ java -jar "$ECJ" -1.8 -nowarn -bootclasspath "$a:$b/core-lambda-stubs.jar" -d "$out/classes" Home.java Compatibility.java Focus.java Schedule.java Updates.java SessionAlarm.java Sky.java Scene.java Weather.java "$out/app/quiethome/launcher/R.java"
 else
- javac --release 17 -cp "$a" -d "$out/classes" Home.java Focus.java Schedule.java Updates.java SessionAlarm.java Sky.java Scene.java Weather.java "$out/app/quiethome/launcher/R.java"
+ javac --release 17 -cp "$a" -d "$out/classes" Home.java Compatibility.java Focus.java Schedule.java Updates.java SessionAlarm.java Sky.java Scene.java Weather.java "$out/app/quiethome/launcher/R.java"
 fi
 "$b/d8" --min-api 34 --lib "$a" --output "$out" "$out"/classes/app/quiethome/launcher/*.class
 zip -jq "$out/app.apk" "$out/classes.dex"
