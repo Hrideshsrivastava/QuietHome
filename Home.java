@@ -245,6 +245,7 @@ public class Home extends Activity {
 
   protected void onResume() {
     super.onResume();
+    Compatibility.homeVisible();
     Focus.home();
     clearReveal();
     Updates.schedule(this);
@@ -258,6 +259,14 @@ public class Home extends Activity {
       show(false);
     }
     syncUsage();
+    if (returnFromOverlay) {
+      returnFromOverlay = false;
+      if (!Settings.canDrawOverlays(this)) put("overlay", "");
+      root.post(
+          () -> {
+            if (live) overlaySettings();
+          });
+    }
     if (returnFromUsage) {
       returnFromUsage = false;
       show(false);
@@ -2110,6 +2119,20 @@ public class Home extends Activity {
           () -> menu("End this block early?", "End block", () -> until("block" + id, 0)));
     if (!site(k) && !websites.containsKey(k)) {
       if (foregroundApp(k)) {
+        if (compat() && !Reminder.excluded(id) && !on("essential" + id)) {
+          String pref = "overlay:" + id;
+          o.add(
+              "Overlay reminders  ·  "
+                  + (on("overlay") && Settings.canDrawOverlays(this) ? state(pref) : "Set up"),
+              () -> {
+                if (!on("overlay") || !Settings.canDrawOverlays(this)) {
+                  overlaySettings();
+                  return;
+                }
+                flip(pref);
+                rules(k);
+              });
+        }
         limitOption(o, k, "budget", "Daily budget");
         if (promptForTime(id)) limitOption(o, k, "cooldown", "Cooldown");
       } else o.add("Compatibility mode & daily limits", this::compatibilitySettings);
@@ -3077,6 +3100,109 @@ public class Home extends Activity {
     show(false);
   }
 
+  boolean returnFromOverlay;
+
+  void overlaySettings() {
+    LinearLayout b = panel("Overlay reminders");
+    boolean allowed = Settings.canDrawOverlays(this);
+    boolean enabled = on("overlay");
+    txt(
+        b,
+        "Show a Quiet Home screen when a session ends, a limit is reached or an external launch"
+            + " needs a timer. Only apps you select can trigger it.",
+        16,
+        ink);
+    txt(
+        b,
+        "Keep payment and banking apps unselected. Some apps may reject display permissions."
+            + " Android can delay app changes or hide overlays.",
+        15,
+        muted);
+    if (!compat() || !Compatibility.granted(this) || !held || !on("active")) {
+      tile(b, "Set up Compatibility mode", this::compatibilitySettings);
+    } else {
+      if (!enabled || !allowed)
+        primary(
+            tile(
+                b,
+                allowed ? "Enable overlay reminders" : "Allow display over other apps",
+                () -> {
+                  put("overlay", "1");
+                  if (allowed) {
+                    overlaySettings();
+                    return;
+                  }
+                  returnFromOverlay = true;
+                  close();
+                  try {
+                    startActivity(
+                        new Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:" + getPackageName())));
+                  } catch (RuntimeException e) {
+                    start(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
+                  }
+                }));
+      if (enabled)
+        tile(
+            b,
+            "Use notifications only",
+            () -> {
+              put("overlay", "");
+              overlaySettings();
+            });
+      if (allowed)
+        tile(
+            b,
+            "Manage Android display permission",
+            () -> {
+              close();
+              returnFromOverlay = true;
+              start(
+                  new Intent(
+                      Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                      Uri.parse("package:" + getPackageName())));
+            });
+      if (enabled && allowed) {
+        txt(b, "Choose apps", 21, accent);
+        txt(
+            b,
+            "Set a session length, budget or block in Launch rules to add an app here.",
+            15,
+            muted);
+        Set<String> shown = new HashSet<>();
+        ArrayList<String> sorted = new ArrayList<>(apps.keySet());
+        sorted.sort(Comparator.comparing(this::label, Collator.getInstance()));
+        for (String k : sorted) {
+          String id = pkg(k);
+          if (!visible(k)
+              || site(k)
+              || websites.containsKey(k)
+              || safe.contains(id)
+              || Reminder.excluded(id)
+              || on("essential" + id)
+              || !shown.add(id)) continue;
+          String pref = "overlay:" + id;
+          if (!on(pref)
+              && !promptForTime(id)
+              && number("budget" + id) == 0
+              && left("block" + id) <= 0
+              && get("weekly" + id).isEmpty()) continue;
+          TextView t = tile(b, drawerName(k) + "  ·  " + state(pref), () -> {});
+          t.setOnClickListener(
+              v -> {
+                flip(pref);
+                t.setText(drawerName(k) + "  ·  " + state(pref));
+                t.setTextColor(on(pref) ? accent : ink);
+              });
+          t.setTextColor(on(pref) ? accent : ink);
+        }
+      }
+    }
+    button(b, "Done", 16, accent, this::close).setGravity(Gravity.CENTER);
+    present(b);
+  }
+
   void compatibilitySettings() {
     LinearLayout b = panel("Compatibility mode");
     boolean granted = Compatibility.granted(this);
@@ -3105,8 +3231,8 @@ public class Home extends Activity {
         ink);
     txt(
         b,
-        "No Accessibility or overlays. Links and reminders use notifications. Limits are enforced"
-            + " only when opening from Quiet Home.",
+        "No Accessibility required. Reminders use notifications unless you enable overlays for"
+            + " selected apps.",
         15,
         muted);
     if (!held) tile(b, "Make default", this::chooser);
@@ -3138,6 +3264,11 @@ public class Home extends Activity {
                 }
               });
       if (!granted) primary(access);
+      tile(
+          b,
+          "Overlay reminders  ·  "
+              + (on("overlay") && Settings.canDrawOverlays(this) ? "On" : "Off"),
+          this::overlaySettings);
       if (granted && !usageReady() && !usageStarting)
         tile(
             b,
@@ -3475,6 +3606,8 @@ public class Home extends Activity {
     o.add(
         "Compatibility mode  ·  " + (!compat() ? "Off" : usageReady() ? "On" : "Setup"),
         this::compatibilitySettings);
+    o.tags = "display over other apps popup";
+    o.add("Overlay reminders", this::overlaySettings);
     o.tags = "accessibility override extension foreground";
     o.add(
         "Strict mode  ·  " + (Focus.ready() ? "On" : on("strict") ? "Setup" : "Off"),
@@ -3622,7 +3755,7 @@ public class Home extends Activity {
                   if (i == 2)
                     for (String k : p.getAll().keySet())
                       if (k.matches(
-                          "(boot|elapsed)?(weekly|skip|block|delay|timed|intent|pause|essential|cooldown|budget|friction).*"))
+                          "(boot|elapsed)?(weekly|skip|block|delay|timed|intent|pause|essential|cooldown|budget|friction|overlay).*"))
                         put(k, "");
                   if (i == 3) {
                     weather.clear();

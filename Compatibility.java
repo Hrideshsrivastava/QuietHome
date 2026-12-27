@@ -7,12 +7,16 @@ import android.app.*;
 import android.app.role.RoleManager;
 import android.app.usage.*;
 import android.content.*;
+import android.graphics.PixelFormat;
 import android.os.*;
+import android.provider.Settings;
+import android.view.WindowManager;
+import android.widget.Toast;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** Visible, opt-in use of Usage Access. No Accessibility events, overlays or network calls. */
+/** Visible, opt-in use of Usage Access. No Accessibility events or network calls. */
 public final class Compatibility extends Service {
   static final int STATUS = 718, ALERT = 719;
   static final String OPEN = "app.quiethome.launcher.USAGE";
@@ -58,12 +62,138 @@ public final class Compatibility extends Service {
   boolean asleep, locked, stopped;
   final Runnable poll = this::read;
 
+  Reminder reminder;
+  WindowManager windows;
+  String dismissed = "";
+  final BroadcastReceiver screenOff =
+      new BroadcastReceiver() {
+        public void onReceive(Context c, Intent intent) {
+          hideReminder();
+        }
+      };
+
+  boolean overlayAllowed(String id) {
+    return get("overlay").equals("1")
+        && get("overlay:" + id).equals("1")
+        && !Reminder.excluded(id)
+        && !id.equals(getPackageName())
+        && !dismissed.equals(id)
+        && Settings.canDrawOverlays(this)
+        && getSystemService(PowerManager.class).isInteractive()
+        && !getSystemService(KeyguardManager.class).isKeyguardLocked();
+  }
+
+  static void homeVisible() {
+    if (running != null && running.reminder != null) {
+      running.dismissed = running.current;
+      running.hideReminder();
+    }
+  }
+
+  void hideReminder() {
+    Reminder old = reminder;
+    reminder = null;
+    if (old != null)
+      try {
+        windows.removeViewImmediate(old);
+      } catch (IllegalArgumentException ignored) {
+      }
+  }
+
+  boolean showReminder(String id, Gate gate) {
+    if (!overlayAllowed(id)) {
+      hideReminder();
+      return false;
+    }
+    if (reminder != null && reminder.id.equals(id) && reminder.gate == gate) return true;
+    hideReminder();
+    try {
+      android.view.Display display =
+          getSystemService(android.hardware.display.DisplayManager.class)
+              .getDisplay(android.view.Display.DEFAULT_DISPLAY);
+      Context window =
+          createWindowContext(display, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null);
+      windows = window.getSystemService(WindowManager.class);
+      Reminder view = new Reminder(window, this, id, gate);
+      WindowManager.LayoutParams params =
+          new WindowManager.LayoutParams(
+              -1,
+              -1,
+              WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+              WindowManager.LayoutParams.FLAG_SECURE
+                  | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+              PixelFormat.OPAQUE);
+      params.setTitle("Quiet Home timer");
+      windows.addView(view, params);
+      reminder = view;
+      return true;
+    } catch (RuntimeException unavailable) {
+      dismissed = id;
+      return false;
+    }
+  }
+
+  boolean valid(Reminder view) {
+    return view != null
+        && reminder == view
+        && current.equals(view.id)
+        && tracked()
+        && overlayAllowed(current)
+        && !future("pause")
+        && limit(current) == view.gate;
+  }
+
+  void extend(Reminder view, int minutes, boolean once) {
+    if (!valid(view)) return;
+    if (once) override = 300000;
+    else {
+      if (data.getLong("cool" + current, 0) > System.currentTimeMillis()) return;
+      data.edit().putLong("left" + current, minutes * 60000L).apply();
+    }
+    accounted = System.currentTimeMillis();
+    hideReminder();
+  }
+
+  void notificationsOnly(Reminder view) {
+    if (reminder != view) return;
+    prefs.edit().remove("overlay:" + view.id).apply();
+    hideReminder();
+    notifyLimit();
+  }
+
+  void goHome(Reminder view, int minutes) {
+    if (!valid(view)) return;
+    String id = view.id;
+    if (minutes > 0) {
+      long duration = minutes * 60000L;
+      prefs
+          .edit()
+          .putString("bootblock" + id, SessionAlarm.boot(this))
+          .putString("elapsedblock" + id, "" + (SystemClock.elapsedRealtime() + duration))
+          .putString("block" + id, "" + (System.currentTimeMillis() + duration))
+          .apply();
+    }
+    if (data.getLong("left" + id, -1) == 0 || minutes > 0) data.edit().remove("left" + id).apply();
+    dismissed = id;
+    try {
+      startActivity(
+          new Intent(this, Home.class)
+              .setAction(Intent.ACTION_MAIN)
+              .addCategory(Intent.CATEGORY_HOME)
+              .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    } catch (RuntimeException e) {
+      Toast.makeText(this, "Use the Home gesture to leave", Toast.LENGTH_SHORT).show();
+    }
+    hideReminder();
+  }
+
   public IBinder onBind(Intent intent) {
     return null;
   }
 
   public void onCreate() {
     super.onCreate();
+    registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED);
     prefs = SessionAlarm.prefs(this);
     data = Focus.data(this);
     nm = getSystemService(NotificationManager.class);
@@ -114,6 +244,7 @@ public final class Compatibility extends Service {
   }
 
   void finishTracking() {
+    hideReminder();
     stopped = true;
     main.removeCallbacks(poll);
     worker.shutdownNow();
@@ -125,6 +256,7 @@ public final class Compatibility extends Service {
 
   public void onDestroy() {
     finishTracking();
+    unregisterReceiver(screenOff);
     super.onDestroy();
   }
 
@@ -213,7 +345,7 @@ public final class Compatibility extends Service {
                   advance(until);
                   notifyLimit();
                 }
-                main.postDelayed(poll, asleep ? 5000 : 2000);
+                main.postDelayed(poll, reminder != null ? 300 : asleep ? 5000 : 2000);
               });
         });
   }
@@ -228,12 +360,14 @@ public final class Compatibility extends Service {
         if (current.equals(id)) change("");
         break;
       case Event.SCREEN_NON_INTERACTIVE:
+        hideReminder();
         asleep = true;
         break;
       case Event.SCREEN_INTERACTIVE:
         asleep = false;
         break;
       case Event.KEYGUARD_SHOWN:
+        hideReminder();
         locked = true;
         break;
       case Event.KEYGUARD_HIDDEN:
@@ -244,6 +378,8 @@ public final class Compatibility extends Service {
 
   void change(String next) {
     if (next.equals(current)) return;
+    hideReminder();
+    dismissed = "";
     if (!lastAlert.isEmpty()) nm.cancel(ALERT);
     lastAlert = "";
     current = next;
@@ -272,7 +408,7 @@ public final class Compatibility extends Service {
     if (end <= accounted) return;
     long begin = accounted;
     accounted = end;
-    if (!tracked()) return;
+    if (!tracked() || reminder != null) return;
     String id = current;
     ZoneId zone = ZoneId.systemDefault();
     LocalDate date = Instant.ofEpochMilli(end).atZone(zone).toLocalDate();
@@ -308,7 +444,10 @@ public final class Compatibility extends Service {
   }
 
   void notifyLimit() {
-    if (!tracked()) return;
+    if (!tracked()) {
+      hideReminder();
+      return;
+    }
     String id = current;
     Gate gate = limit(id);
     String message;
@@ -326,9 +465,15 @@ public final class Compatibility extends Service {
         message = "Daily limit reached";
         break;
       default:
+        hideReminder();
         if (!lastAlert.isEmpty()) nm.cancel(ALERT);
         lastAlert = "";
         return;
+    }
+    if (showReminder(id, gate)) {
+      if (!lastAlert.isEmpty()) nm.cancel(ALERT);
+      lastAlert = "";
+      return;
     }
     if (message.equals(lastAlert) || !nm.areNotificationsEnabled()) return;
     lastAlert = message;

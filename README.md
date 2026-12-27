@@ -1,4 +1,4 @@
-# Quiet Home 0.7.0
+# Quiet Home 0.7.1
 
 Android 14–16 preview. The package and signer match 0.1 and 0.2.0. The 0.2.0 updater points at an obsolete repository. Install over the previous version without uninstalling. Keep the signing key backed up outside Git.
 
@@ -23,13 +23,21 @@ Swipe left opens the drawer from the right by default. Change it under Gestures 
 
 On first use and when upgrading from 0.6.x, Quiet Home selects Compatibility mode and asks its own Accessibility service to disable itself if connected. Existing launch rules, foreground balances and daily totals are kept. Later mode selections persist. A disabled service may still be listed under downloaded accessibility services. Check its Android toggle if a payment app reports it. Follow any restart request from the phone. Compatibility with payment apps is not guaranteed.
 
-1. Set Quiet Home as the default launcher. Open Settings → Timers & focus → Compatibility mode. Grant Usage Access to Quiet Home, and allow notifications. Without Usage Access, new timed launches use elapsed reminders. Notifications must be enabled for external prompts.
+1. Set Quiet Home as the default launcher. Open Settings → Timers & focus → Compatibility mode. Grant Usage Access to Quiet Home, and allow notifications. Without Usage Access, new timed launches use elapsed reminders. Allow notifications for fallback reminders.
 2. Hold an installed app → Launch rules → Choose session length. Set a daily budget or cooldown if desired. Opening from Home respects delays. A remaining foreground balance resumes automatically. Review balances in Sessions & daily usage.
-3. A visible foreground service checks Android usage events about every two seconds while awake. Usage Access permits access to device-wide app activity. Quiet Home uses foreground, screen and keyguard events to count time in configured apps. It saves totals, balances and cooldowns locally without keeping an event log or transmitting activity. The service uses no Accessibility functions or overlays.
-4. A link or notification can open the app directly. When a new session is needed, use the +5 or +15 minute notification actions to stay there or tap the reminder for other options. External opens and over-limit use can continue if reminders are ignored. Only launches from Quiet Home enforce blocks. Browser tabs cannot be distinguished.
+3. A visible foreground service checks Android usage events about every two seconds while awake. Usage Access permits access to device-wide app activity. Quiet Home uses foreground, screen and keyguard events to count time in configured apps. It saves totals, balances and cooldowns locally without keeping an event log or transmitting activity. The service uses no Accessibility functions. Overlay reminders are optional.
+4. A link or notification can open the app directly. With notification-only reminders, use the +5 or +15 minute notification actions to stay there or tap the reminder for other options. External opens and over-limit use can continue if reminders are ignored. Only launches from Quiet Home enforce blocks. Browser tabs cannot be distinguished.
 5. To stop the service, switch to elapsed reminders or Strict mode. Android Usage Access can be revoked separately in system settings. Erasing session data also clears shared Strict mode balances.
 
 Usage events can arrive late or be missed. Multi-window use, power management and OEM restrictions may interrupt tracking. Unknown intervals over a minute are skipped. Return Home to restart tracking if Android stops the service. Test with a nonessential app first.
+
+### Overlay reminders (optional)
+
+Search Settings for Overlay reminders or go to Timers & focus → Compatibility mode → Overlay reminders. Grant Display over other apps, then select individual apps. Only apps with timers, budgets or blocks are offered. Essential apps, Google Pay and several known payment packages are excluded. The exclusion list is incomplete, so leave all sensitive apps unselected. A payment app may object even to having the permission granted. Use Manage Android display permission to revoke it. The notification-only switch stops reminders from drawing without revoking Android permission.
+
+When an external session starts, choose a duration right over the destination. At expiry, Leave app requests Home. Block for… sets a 15, 30 or 60 minute block. More options reveals +1, +5 or +10 minutes when allowed, a one-visit five-minute override and a per-app switch back to notifications. No usage is charged while the prompt is up. Budget and block prompts also offer a one-visit override.
+
+The service checks more frequently while the reminder is up and removes it on detection of a foreground change, screen lock or service stop. Delayed usage events can briefly leave the reminder over another window. Without display permission or if the window fails to open, Quiet Home requests a notification. Android may silently hide overlays on protected surfaces. These reminders are best effort.
 
 ## Strict mode (optional)
 
@@ -78,7 +86,7 @@ Build verification covered APK v3 signature, manifest inspection and 5,760 local
 
 ## Updates on phones
 
-Install 0.7.0 once on each phone. In All apps → Settings → App updates, allow Quiet Home as an installation source and enable automatic updates. After returning from Android settings reopen App updates. An unmetered background check runs roughly twice daily when the battery permits. Scheduling resumes when Home opens after reboot. Android may require confirmation. Use Check and install latest while the launcher is open if prompted. To stop automatic checks disable the toggle. Revoke installation access in Android settings if desired.
+Install 0.7.1 once on each phone. In All apps → Settings → App updates, allow Quiet Home as an installation source and enable automatic updates. After returning from Android settings reopen App updates. An unmetered background check runs roughly twice daily when the battery permits. Scheduling resumes when Home opens after reboot. Android may require confirmation. Use Check and install latest while the launcher is open if prompted. To stop automatic checks disable the toggle. Revoke installation access in Android settings if desired.
 
 The app requests Internet, network state and installer permissions. Network requests expose ordinary connection metadata to GitHub. No launcher preferences or app lists are uploaded. The installer verifies the exact package, increasing version code and matching certificate before submitting a full APK to Android. Updates may restart the launcher.
 
@@ -88,7 +96,7 @@ The public Hrideshsrivastava/QuietHome repository hosts the source and GitHub Re
 
 For first-time provisioning with owner GitHub CLI access, run bash setup-github.sh from this directory. It expects ../private-signing/QuietHome.p12 and ../private-signing/password, or set SIGNING_DIR to their directory. Back these up securely. The script sets SIGNING_KEY and STORE_PASS as encrypted repository secrets. The workflow publishes with the built-in GitHub Actions token. Restrict workflow and tag changes to trusted maintainers.
 
-For later releases increase versionCode and versionName in AndroidManifest.xml, update RELEASE.md with public notes, commit and push main. Push the matching tag, for example git tag v0.7.0 followed by git push origin v0.7.0. Alternatively run Publish Quiet Home from Actions on main after changing the versions. The workflow tests, signs, verifies and publishes APK, checksum and version.txt. Do not reuse version codes. Roll back by releasing fixed code with a higher version.
+For later releases increase versionCode and versionName in AndroidManifest.xml, update RELEASE.md with public notes, commit and push main. Push the matching tag, for example git tag v0.7.1 followed by git push origin v0.7.1. Alternatively run Publish Quiet Home from Actions on main after changing the versions. The workflow tests, signs, verifies and publishes APK, checksum and version.txt. Do not reuse version codes. Roll back by releasing fixed code with a higher version.
 
 Verify the Actions run, public release assets, and an upgrade on a test phone with saved favorites before broad deployment. Local tests cover schedule boundaries, signature continuity and simulated publication. Android installation still needs device verification.
 

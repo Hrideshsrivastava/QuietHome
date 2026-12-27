@@ -278,4 +278,120 @@ public class DrawerTest {
     TestHome again = Robolectric.buildActivity(TestHome.class).setup().get();
     assertFalse(again.compat());
   }
+
+  Compatibility reminderService() {
+    Compatibility tracker = Robolectric.buildService(Compatibility.class).create().get();
+    tracker.prefs.edit().putStringSet("eligible", java.util.Collections.singleton("org.a")).apply();
+    home.put("timedorg.a", "1");
+    home.put("overlay", "1");
+    home.put("overlay:org.a", "1");
+    tracker.asleep = tracker.locked = false;
+    tracker.change("org.a");
+    tracker.data.edit().putLong("leftorg.a", 0).apply();
+    org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true);
+    return tracker;
+  }
+
+  @Test
+  public void overlayOptInAndFallback() {
+    Compatibility tracker = reminderService();
+    home.put("overlay:org.a", "");
+    tracker.notifyLimit();
+    assertNull(tracker.reminder);
+    assertEquals("Time is up", tracker.lastAlert);
+    home.put("overlay:org.a", "1");
+    tracker.notifyLimit();
+    assertNotNull(tracker.reminder);
+    assertEquals("", tracker.lastAlert);
+    org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(false);
+    tracker.notifyLimit();
+    assertNull(tracker.reminder);
+    assertEquals("Time is up", tracker.lastAlert);
+    tracker.onDestroy();
+  }
+
+  @Test
+  public void overlaySessionActions() {
+    Compatibility tracker = reminderService();
+    tracker.notifyLimit();
+    Reminder first = tracker.reminder;
+    assertNotNull(first);
+    settle();
+    assertTrue(first.isAttachedToWindow());
+    assertEquals(
+        android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        ((WindowManager.LayoutParams) first.getLayoutParams()).type);
+    tracker.advance(tracker.accounted + 5000);
+    assertEquals(0, tracker.data.getLong("usedorg.a", 0));
+    TextView extension = labelIn(first, "+5 min");
+    assertFalse(extension.isShown());
+    labelIn(first, "More options  ▾").performClick();
+    settle();
+    assertTrue(extension.isShown());
+    extension.performClick();
+    assertEquals(300000, tracker.data.getLong("leftorg.a", 0));
+    assertNull(tracker.reminder);
+    tracker.advance(tracker.accounted + 300001);
+    tracker.notifyLimit();
+    assertNotNull(tracker.reminder);
+    tracker.extend(first, 10, false);
+    assertEquals(0, tracker.data.getLong("leftorg.a", -1));
+    tracker.extend(tracker.reminder, 5, true);
+    assertEquals(300000, tracker.override);
+    tracker.change("com.google.android.apps.nbu.paisa.user");
+    assertEquals(0, tracker.override);
+    tracker.onDestroy();
+  }
+
+  @Test
+  public void overlayClearsOnSwitchAndLock() {
+    Compatibility tracker = reminderService();
+    tracker.notifyLimit();
+    assertNotNull(tracker.reminder);
+    tracker.event(
+        Event.ACTIVITY_RESUMED, "com.google.android.apps.nbu.paisa.user", tracker.accounted + 100);
+    assertNull(tracker.reminder);
+    assertTrue(Reminder.excluded("com.google.android.apps.nbu.paisa.user"));
+    assertTrue(Reminder.excluded("com.phonepe.app"));
+    tracker.change("org.a");
+    tracker.notifyLimit();
+    assertNotNull(tracker.reminder);
+    tracker.event(Event.KEYGUARD_SHOWN, null, tracker.accounted + 200);
+    assertNull(tracker.reminder);
+    tracker.event(Event.KEYGUARD_HIDDEN, null, tracker.accounted + 300);
+    tracker.notifyLimit();
+    assertNotNull(tracker.reminder);
+    tracker.onDestroy();
+    assertNull(tracker.reminder);
+  }
+
+  TextView labelIn(View v, String name) {
+    if (v instanceof TextView && ((TextView) v).getText().toString().equals(name))
+      return (TextView) v;
+    if (v instanceof ViewGroup) {
+      ViewGroup parent = (ViewGroup) v;
+      for (int i = 0; i < parent.getChildCount(); i++) {
+        TextView t = labelIn(parent.getChildAt(i), name);
+        if (t != null) return t;
+      }
+    }
+    return null;
+  }
+
+  @Test
+  public void overlayBlockAndLeave() {
+    Compatibility tracker = reminderService();
+    tracker.notifyLimit();
+    settle();
+    Reminder sheet = tracker.reminder;
+    labelIn(sheet, "Block for…").performClick();
+    labelIn(sheet, "30 min").performClick();
+    assertTrue(tracker.future("blockorg.a"));
+    assertNull(tracker.reminder);
+    assertFalse(tracker.data.contains("leftorg.a"));
+    assertEquals(
+        Home.class.getName(),
+        Shadows.shadowOf(tracker).getNextStartedActivity().getComponent().getClassName());
+    tracker.onDestroy();
+  }
 }
