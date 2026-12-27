@@ -3623,6 +3623,7 @@ public class Home extends Activity {
     o.add("Shortcuts", () -> addHome(true));
     o.section("Habits & analytics", "reminder repeat routine saved usage limits");
     o.add("Habits", () -> Habits.show(this));
+    o.add("Habit banners", () -> HabitBanner.settings(this));
     o.add("Analytics", () -> Analytics.show(this));
     o.section("Timers & focus", "usage access banking foreground permissions");
     o.add(

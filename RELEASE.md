@@ -1,7 +1,6 @@
-Quiet Home 0.8.0 • Android 14–16 preview
+Quiet Home 0.8.1 • Android 14–16 preview
 
-- Search Settings for Habits. Choose an installed app, name your habit, then pick weekdays and a reminder time. Allow notifications for reminders.
-- Open a due app and return Home to mark it done or choose a new time today, tomorrow, next week or on the calendar. Deferring pauses repeats until the new time. The regular schedule resumes afterward.
-- Compatibility mode with Usage Access also detects direct opens and can notify you when switching apps. Detection can be delayed by Android.
-- Search Settings for Analytics. Compare tracked app time, review habit completions and tap an app to adjust its daily limit, suggested session or remaining foreground minutes.
-- Estimated time saved compares matching recorded days across two weeks. History stays on your phone.
+- Scheduled habits can now show a five-second banner below the status bar. Tap to open habit options, swipe up to dismiss, or keep working while it slides away.
+- Search Settings for Habit banners. Enable Compatibility mode, allow Display over other apps, switch on Habit banners and try Preview banner.
+- A quiet notification keeps the reminder available. Regular notifications handle fallback when the phone is locked, an excluded app is detected or the banner cannot be added.
+- Banners respect Reduce motion and Android accessibility timeout preferences. No Accessibility service is required.

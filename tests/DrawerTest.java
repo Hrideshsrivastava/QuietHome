@@ -451,4 +451,85 @@ public class DrawerTest {
     Focus.clear(home);
     assertEquals(0, Analytics.usage(p, "org.a", today.minusDays(7)));
   }
+
+  @Test
+  public void bannerPermissionAndExpiry() {
+    org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(false);
+    assertFalse(HabitBanner.show(home, null));
+    org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true);
+    assertTrue(HabitBanner.show(home, null));
+    assertFalse(HabitBanner.show(home, null));
+    // Robolectric advances virtual time during animation frames. Measure actual
+    // attachment time instead of sampling between two animation frames.
+    long start = SystemClock.uptimeMillis();
+    long[] elapsed = {0};
+    HabitBanner.active.addOnAttachStateChangeListener(
+        new View.OnAttachStateChangeListener() {
+          public void onViewAttachedToWindow(View v) {}
+
+          public void onViewDetachedFromWindow(View v) {
+            elapsed[0] = SystemClock.uptimeMillis() - start;
+          }
+        });
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(7));
+    assertTrue("visible ms " + elapsed[0], elapsed[0] >= 5000 && elapsed[0] <= 6500);
+    assertNull(HabitBanner.active);
+  }
+
+  @Test
+  public void bannerPrivacyAndDismiss() {
+    Compatibility s = reminderService();
+    assertFalse(HabitBanner.eligible(s));
+    home.put(HabitBanner.OPTION, "1");
+    assertTrue(HabitBanner.eligible(s));
+    s.change("com.google.android.apps.nbu.paisa.user");
+    assertFalse(HabitBanner.eligible(s));
+    s.change("org.b");
+    s.locked = true;
+    assertFalse(HabitBanner.eligible(s));
+    home.put("still", "1");
+    assertTrue(HabitBanner.show(home, null));
+    HabitBanner.active.dismiss();
+    assertNull(HabitBanner.active);
+  }
+
+  @Test
+  public void scheduledBannerUsesQuietChannel() {
+    Compatibility s = reminderService();
+    Compatibility.running = s;
+    try {
+      home.put("active", "1");
+      home.put(HabitBanner.OPTION, "1");
+      Shadows.shadowOf(s.getSystemService(android.app.role.RoleManager.class))
+          .addHeldRole(android.app.role.RoleManager.ROLE_HOME);
+      Shadows.shadowOf(s.getSystemService(android.app.AppOpsManager.class))
+          .setMode(
+              android.app.AppOpsManager.OPSTR_GET_USAGE_STATS,
+              android.os.Process.myUid(),
+              s.getPackageName(),
+              android.app.AppOpsManager.MODE_ALLOWED);
+      android.app.NotificationManager nm =
+          home.getSystemService(android.app.NotificationManager.class);
+      Shadows.shadowOf(nm).setNotificationPolicyAccessGranted(true);
+      nm.setInterruptionFilter(android.app.NotificationManager.INTERRUPTION_FILTER_ALL);
+      assertTrue(Compatibility.ready(s));
+      Habits.Item a = new Habits.Item("org.b/.Main", "Read");
+      a.save(home, java.time.LocalDateTime.now().minusMinutes(1));
+      new Habits().onReceive(home, new Intent().putExtra("habit", a.id));
+      assertNotNull(HabitBanner.active);
+      assertEquals(
+          "habit_copies",
+          Shadows.shadowOf(nm).getNotification(Habits.CHANNEL, a.id).getChannelId());
+      s.change("com.phonepe.app");
+      assertNull(HabitBanner.active);
+      a.notifyUser(home, true);
+      assertNull(HabitBanner.active);
+      assertEquals(
+          Habits.CHANNEL,
+          Shadows.shadowOf(nm).getNotification(Habits.CHANNEL, a.id).getChannelId());
+    } finally {
+      HabitBanner.clear();
+      Compatibility.running = null;
+    }
+  }
 }

@@ -76,6 +76,7 @@ public final class Habits extends BroadcastReceiver {
     }
 
     void cancel(Context c) {
+      if (HabitBanner.active != null && HabitBanner.active.habit == id) HabitBanner.clear();
       c.getSystemService(AlarmManager.class).cancel(alarm(c));
       c.getSystemService(NotificationManager.class).cancel(CHANNEL, id);
     }
@@ -103,16 +104,28 @@ public final class Habits extends BroadcastReceiver {
     }
 
     void notifyUser(Context c) {
+      notifyUser(c, false);
+    }
+
+    void notifyUser(Context c, boolean scheduled) {
       NotificationManager nm = c.getSystemService(NotificationManager.class);
       nm.createNotificationChannel(
           new NotificationChannel(CHANNEL, "Habit reminders", NotificationManager.IMPORTANCE_HIGH));
+      boolean banner = scheduled && !state.equals("review") && HabitBanner.show(c, this);
       if (!nm.areNotificationsEnabled()) return;
+      String channel = CHANNEL;
+      if (banner) {
+        channel = "habit_copies";
+        nm.createNotificationChannel(
+            new NotificationChannel(
+                channel, "Quiet copies of habit banners", NotificationManager.IMPORTANCE_LOW));
+      }
       Intent i = new Intent(c, Home.class).setAction(OPEN).putExtra("habit", id);
       PendingIntent tap = PendingIntent.getActivity(c, id, i, PendingIntent.FLAG_IMMUTABLE);
       nm.notify(
           CHANNEL,
           id,
-          new Notification.Builder(c, CHANNEL)
+          new Notification.Builder(c, channel)
               .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
               .setContentTitle(name)
               .setContentText(
@@ -161,7 +174,7 @@ public final class Habits extends BroadcastReceiver {
             a.due = now.toLocalDate().atTime(a.time);
             prefs(c).edit().putString("due" + a.id, a.due.toString()).apply();
           }
-          a.notifyUser(c);
+          a.notifyUser(c, id != 0);
         }
         a.arm(c);
       }
@@ -260,6 +273,7 @@ public final class Habits extends BroadcastReceiver {
           () ->
               h.requestPermissions(
                   new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 307));
+    h.tile(b, "Habit banners  ·  " + h.state(HabitBanner.OPTION), () -> HabitBanner.settings(h));
     h.button(b, "Notifications & precise reminders", 15, h.muted, h::timerSettings);
     h.button(b, "Analytics", 16, h.accent, () -> Analytics.show(h));
     h.present(b);

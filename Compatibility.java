@@ -105,6 +105,7 @@ public final class Compatibility extends Service {
       hideReminder();
       return false;
     }
+    HabitBanner.clear();
     if (reminder != null && reminder.id.equals(id) && reminder.gate == gate) return true;
     hideReminder();
     try {
@@ -249,6 +250,7 @@ public final class Compatibility extends Service {
     main.removeCallbacks(poll);
     worker.shutdownNow();
     if (running == this) {
+      HabitBanner.clear();
       running = null;
       nm.cancel(ALERT);
     }
@@ -361,6 +363,7 @@ public final class Compatibility extends Service {
         if (current.equals(id)) change("");
         break;
       case Event.SCREEN_NON_INTERACTIVE:
+        HabitBanner.clear();
         hideReminder();
         asleep = true;
         break;
@@ -368,6 +371,7 @@ public final class Compatibility extends Service {
         asleep = false;
         break;
       case Event.KEYGUARD_SHOWN:
+        HabitBanner.clear();
         hideReminder();
         locked = true;
         break;
@@ -379,6 +383,7 @@ public final class Compatibility extends Service {
 
   void change(String next) {
     if (next.equals(current)) return;
+    if (HabitBanner.active != null && HabitBanner.active.habit != 0) HabitBanner.clear();
     hideReminder();
     dismissed = "";
     if (!lastAlert.isEmpty()) nm.cancel(ALERT);
