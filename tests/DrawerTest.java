@@ -695,4 +695,49 @@ public class DrawerTest {
     home.put("essentialorg.a", "1");
     assertFalse(s.tracked());
   }
+
+  @Test
+  public void weatherAccentCanBeRestored() {
+    home.put("hue", "Mint");
+    home.put("skyManual", "3");
+    home.show(false);
+    settle();
+    int mint = home.accent;
+    home.palette();
+    findText(home.dialog.getWindow().getDecorView(), "●     Follow weather").performClick();
+    settle();
+    assertTrue(home.on("weatherHue"));
+    assertNotEquals(mint, home.accent);
+    assertEquals(home.weather.new Light().color(), home.accent);
+    assertEquals(home.accent, home.p.getInt("focusAccent", 0));
+    assertEquals("", home.get("coords"));
+    int rain = home.accent;
+    home.put("skyManual", "4");
+    home.refreshAccent();
+    settle();
+    assertNotEquals(rain, home.accent);
+    home.palette();
+    findText(home.dialog.getWindow().getDecorView(), "●     Follow weather").performClick();
+    settle();
+    assertEquals(mint, home.accent);
+  }
+
+  @Test
+  public void weatherAccentCoversThemeAndWeather() {
+    for (boolean paper : new boolean[] {true, false}) {
+      for (int sky = 0; sky < Sky.NAMES.length; sky++) {
+        int day = Sky.accent(sky, 720, 360, 1080, false, paper),
+            night = Sky.accent(sky, 1280, 360, 1080, true, paper);
+        assertNotEquals(day, night);
+        for (int tone : new int[] {day, night}) {
+          double l = android.graphics.Color.luminance(tone) + .05;
+          double bg = android.graphics.Color.luminance(paper ? 0xfff8f5ec : 0xff202224) + .05;
+          assertTrue(Math.max(bg / l, l / bg) >= 4.5);
+        }
+      }
+      assertNotEquals(
+          Sky.accent(0, 370, 360, 1080, false, paper),
+          Sky.accent(0, 1070, 360, 1080, false, paper));
+    }
+  }
 }

@@ -112,6 +112,22 @@ public class Home extends Activity {
     return t;
   }
 
+  final Runnable accentTick = this::refreshAccent;
+
+  void refreshAccent() {
+    root.removeCallbacks(accentTick);
+    if (!live || !on("weatherHue")) return;
+    weather.refresh(false);
+    if (!drawer
+        && !tracking
+        && pull == null
+        && reveal == null
+        && (dialog == null || !dialog.isShowing())
+        && accent != weather.new Light().color()) show(false);
+    root.removeCallbacks(accentTick);
+    root.postDelayed(accentTick, 60000 - System.currentTimeMillis() % 60000);
+  }
+
   void paintTheme() {
     boolean light =
         get("theme").equals("Paper")
@@ -119,7 +135,10 @@ public class Home extends Activity {
                 && (getResources().getConfiguration().uiMode & 48) == 16);
     bg = light ? 0xfff8f5ec : get("theme").equals("Black") ? Color.BLACK : 0xff0d0f10;
     ink = light ? 0xff20231f : 0xfff6f2e9;
-    accent = colorAt(hue());
+    accent = on("weatherHue") ? weather.new Light().color() : colorAt(hue());
+    if (p.getInt("focusAccent", 0) != accent) p.edit().putInt("focusAccent", accent).apply();
+    root.removeCallbacks(accentTick);
+    if (live && on("weatherHue")) root.post(accentTick);
     muted = light ? 0xff595d55 : 0xffadb3ae;
     align = on("right") ? Gravity.RIGHT : on("middle") ? 1 : Gravity.LEFT;
     size = on("large") ? 25 : 20;
@@ -249,6 +268,7 @@ public class Home extends Activity {
 
   protected void onPause() {
     live = false;
+    root.removeCallbacks(accentTick);
     tracking = false;
     retract(false);
     if (!dispatched) clearReveal();
@@ -264,6 +284,7 @@ public class Home extends Activity {
     clearReveal();
     Updates.schedule(this);
     live = true;
+    refreshAccent();
     if (dial != null) dial.sync();
     held = isHome();
     if (!held && on("active")) put("active", "");
@@ -717,7 +738,7 @@ public class Home extends Activity {
 
   class Dial extends View {
     Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
-    final Scene scene = new Scene(accent, bg, ink);
+    Scene scene = new Scene(accent, bg, ink);
     final boolean landscape = !on("plain");
     final boolean reduced = on("still");
     int battery = -1;
@@ -745,24 +766,24 @@ public class Home extends Activity {
       boolean night = !Sky.daylight(minute, rise, set);
       long delay = 60000 - System.currentTimeMillis() % 60000;
       if (previewUntil > now()) {
-        minute = new int[] {490, 840, 1320, 1350, 1060, 500, 960}[previewIndex];
-        sky = new int[] {0, 3, 3, 0, 4, 2, 5}[previewIndex];
+        minute = new int[] {490, 840, 1320, 1350, 1060, 500, 960, 620, 1270, 1050}[previewIndex];
+        sky = new int[] {0, 3, 3, 0, 4, 2, 5, 1, 1, 0}[previewIndex];
         night = !Sky.daylight(minute, rise, set);
         delay = Math.max(1, previewUntil - now());
       } else {
         previewIndex = -1;
         weather.refresh(false);
-        if (Sky.fresh(System.currentTimeMillis(), number("fetched")) && !get("coords").isEmpty()) {
-          try {
-            minute = Sky.minutes(LocalTime.now(ZoneId.of(get("zone"))));
-            rise = Sky.minutes(LocalDateTime.parse(get("rise")).toLocalTime());
-            set = Sky.minutes(LocalDateTime.parse(get("set")).toLocalTime());
-            night = !Sky.daylight(minute, rise, set);
-          } catch (DateTimeException ex) {
-            night = get("polar").equals("night");
-          }
-        }
+        Weather.Light light = weather.new Light();
+        rise = light.rise;
+        set = light.set;
+        minute = light.minute;
+        night = light.night;
       }
+      int tone =
+          previewIndex >= 0 && on("weatherHue")
+              ? Sky.accent(sky, minute, rise, set, night, bg == 0xfff8f5ec)
+              : accent;
+      if (scene.accent != tone) scene = new Scene(tone, bg, ink);
       scene.configure(minute, rise, set, sky, night);
       postDelayed(minuteTick, delay);
       invalidate();
@@ -818,7 +839,7 @@ public class Home extends Activity {
       pen.setColor((ink & 0xffffff) | 0x33000000);
       c.drawCircle(0, 0, 124, pen);
       if (battery > 0) {
-        pen.setColor(accent);
+        pen.setColor(scene.accent);
         c.drawArc(-124, -124, 124, 124, -90, 3.6f * battery, false, pen);
       }
     }
@@ -1818,13 +1839,36 @@ public class Home extends Activity {
 
   void palette() {
     LinearLayout b = panel("Accent color");
+    Weather.Light now = weather.new Light();
+    tile(
+            b,
+            "●     Follow weather  ·  " + state("weatherHue"),
+            () -> {
+              flip("weatherHue");
+              close();
+              show(false);
+            })
+        .setTextColor(now.color());
+    txt(
+        b,
+        Sky.NAMES[now.sky]
+            + (now.night ? " at night" : " by day")
+            + "  ·  "
+            + (get("coords").isEmpty() ? "Offline sky" : get("place"))
+            + "\nUses the dial sky and time of day. Turn off to restore "
+            + hues[hue()]
+            + ".",
+        14,
+        muted);
+    button(b, "Dial weather & previews", 16, accent, weather::settings);
     for (int i = 0; i < hues.length; i++) {
       int n = i;
       TextView t =
           tile(
               b,
-              "●     " + hues[i] + (i == hue() ? "     ✓" : ""),
+              "●     " + hues[i] + (!on("weatherHue") && i == hue() ? "     ✓" : ""),
               () -> {
+                put("weatherHue", "");
                 put("hue", hues[n]);
                 close();
                 show(false);
@@ -3633,7 +3677,8 @@ public class Home extends Activity {
     o.add(held ? "Default Home  ·  Change" : "Preview  ·  Make default", this::chooser);
     o.add("Add to Home", () -> addHome(false));
     o.section("Display & dial", "");
-    o.add("Accent color  ·  " + hues[hue()], this::palette);
+    o.tags = "weather colour automatic follow";
+    o.add("Accent color  ·  " + (on("weatherHue") ? "Weather" : hues[hue()]), this::palette);
     o.add("Dial weather  ·  " + (get("coords").isEmpty() ? "Offline" : "Live"), weather::settings);
     o.add(
         "Preview sunrise",
@@ -3822,7 +3867,10 @@ public class Home extends Activity {
                     [i],
                 "Confirm",
                 () -> {
-                  if (i == 0) put("hue", "");
+                  if (i == 0) {
+                    put("hue", "");
+                    put("weatherHue", "");
+                  }
                   if (i == 0) for (String k : appearanceKeys) put(k, "");
                   if (i == 1) put("today", "");
                   if (i >= 2) {

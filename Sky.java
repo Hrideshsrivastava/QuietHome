@@ -18,6 +18,27 @@ final class Sky {
 
   static final String[] NAMES = {"Clear", "Clouds", "Fog", "Rain", "Snow", "Storm"};
 
+  // Clear, cloud, fog, rain, snow, storm, dawn, dusk. Paper uses deeper hues.
+  private static final int[][] PALETTES = {
+    {
+      0xffffcf79, 0xffa7c8e0, 0xffaad6c9, 0xff77caff, 0xffc7eaff, 0xffc4a9ff, 0xffffb47a, 0xffff9986
+    },
+    {0xffb3bdff, 0xffaaaadf, 0xff99c3c5, 0xff88acff, 0xffc1d6ff, 0xffb797ff},
+    {
+      0xff804d06, 0xff315976, 0xff246256, 0xff075f8c, 0xff23617b, 0xff62408e, 0xff934717, 0xff9a3934
+    },
+    {0xff474994, 0xff514e78, 0xff305f64, 0xff255490, 0xff36567a, 0xff593893}
+  };
+
+  static int accent(int condition, int minute, int rise, int set, boolean night, boolean paper) {
+    int index = condition >= 0 && condition < NAMES.length ? condition : 0;
+    if (index == 0 && !night) {
+      if (Math.floorMod(minute - rise, 1440) < 120) index = 6;
+      else if (Math.floorMod(set - minute, 1440) <= 120) index = 7;
+    }
+    return PALETTES[(paper ? 2 : 0) + (night ? 1 : 0)][index];
+  }
+
   static boolean webPackage(String k) {
     int slash = k.indexOf('/');
     return slash > 0 && k.substring(0, slash).contains(".webapk.") && !k.contains("/@");

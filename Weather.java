@@ -117,8 +117,7 @@ final class Weather {
         || (!manual
             && (!h.live
                 || h.drawer
-                || h.on("plain")
-                || h.on("noClock")
+                || ((h.on("plain") || h.on("noClock")) && !h.on("weatherHue"))
                 || !Sky.due(System.currentTimeMillis(), h.number("attempted"))))) return;
     String[] xy = city.split(",");
     if (xy.length != 2) return;
@@ -155,6 +154,7 @@ final class Weather {
                           .putString("polar", polar)
                           .putString("fetched", "" + System.currentTimeMillis())
                           .apply();
+                      h.refreshAccent();
                       if (h.dial != null) h.dial.sync();
                       if (manual && h.live) h.toast(Sky.NAMES[sky] + " · " + h.get("place"));
                     });
@@ -183,8 +183,32 @@ final class Weather {
         : 0;
   }
 
+  final class Light {
+    int rise = 360, set = 1080, minute = Sky.minutes(LocalTime.now()), sky = condition();
+    boolean night = !Sky.daylight(minute, rise, set);
+
+    Light() {
+      if (!h.get("coords").isEmpty()
+          && Sky.fresh(System.currentTimeMillis(), h.number("fetched"))) {
+        try {
+          minute = Sky.minutes(LocalTime.now(ZoneId.of(h.get("zone"))));
+          rise = Sky.minutes(LocalDateTime.parse(h.get("rise")).toLocalTime());
+          set = Sky.minutes(LocalDateTime.parse(h.get("set")).toLocalTime());
+          night = !Sky.daylight(minute, rise, set);
+        } catch (DateTimeException e) {
+          night = h.get("polar").equals("night");
+        }
+      }
+    }
+
+    int color() {
+      return Sky.accent(sky, minute, rise, set, night, h.bg == 0xfff8f5ec);
+    }
+  }
+
   void settings() {
     Home.Options o = h.new Options();
+    o.add("Weather accent  ·  " + h.state("weatherHue"), h::palette);
     if (!h.get("coords").isEmpty()) {
       String status =
           Sky.fresh(System.currentTimeMillis(), h.number("fetched"))
@@ -232,7 +256,10 @@ final class Weather {
                     "Night sky",
                     "Evening snow",
                     "Morning mist",
-                    "Thunderclouds"),
+                    "Thunderclouds",
+                    "Sunlit clouds",
+                    "Moonlit clouds",
+                    "Sunset"),
                 i -> {
                   h.show(false);
                   if (h.dial == null || h.on("plain")) {
