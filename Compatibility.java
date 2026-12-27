@@ -354,6 +354,7 @@ public final class Compatibility extends Service {
     advance(at);
     switch (kind) {
       case Event.ACTIVITY_RESUMED:
+        if (!locked && !asleep) Habits.foreground(this, id, at);
         change(id == null ? "" : id);
         break;
       case Event.ACTIVITY_PAUSED:
@@ -413,6 +414,7 @@ public final class Compatibility extends Service {
     ZoneId zone = ZoneId.systemDefault();
     LocalDate date = Instant.ofEpochMilli(end).atZone(zone).toLocalDate();
     long midnight = date.atStartOfDay(zone).toInstant().toEpochMilli();
+    Analytics.archive(data, id, date);
     long total = used(id, date.toString()) + end - Math.max(begin, midnight);
     long ms = end - begin;
     long debit = Math.max(0, ms - override);

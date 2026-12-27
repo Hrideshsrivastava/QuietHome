@@ -1,6 +1,7 @@
-Quiet Home 0.7.1 • Android 14–16 preview
+Quiet Home 0.8.0 • Android 14–16 preview
 
-- Compatibility mode adds optional full-screen reminders for selected apps without Accessibility. Notifications remain the default.
-- Search Settings for Overlay reminders. Allow Display over other apps, then select apps that have a session limit, budget or block.
-- Leave, block for 15, 30 or 60 minutes, or expand More options to extend or override once. Usage counting pauses while the reminder is shown.
-- Google Pay and several payment packages are excluded. Keep financial apps unselected. Android may suppress overlays or delay app changes. Turn off the Android display permission if your banking app objects.
+- Search Settings for Habits. Choose an installed app, name your habit, then pick weekdays and a reminder time. Allow notifications for reminders.
+- Open a due app and return Home to mark it done or choose a new time today, tomorrow, next week or on the calendar. Deferring pauses repeats until the new time. The regular schedule resumes afterward.
+- Compatibility mode with Usage Access also detects direct opens and can notify you when switching apps. Detection can be delayed by Android.
+- Search Settings for Analytics. Compare tracked app time, review habit completions and tap an app to adjust its daily limit, suggested session or remaining foreground minutes.
+- Estimated time saved compares matching recorded days across two weeks. History stays on your phone.

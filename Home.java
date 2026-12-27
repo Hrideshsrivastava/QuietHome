@@ -220,6 +220,10 @@ public class Home extends Activity {
     super.onNewIntent(i);
     readUsageRequest(i);
     root.post(this::handleUsageRequest);
+    root.post(
+        () -> {
+          if (live && !apps.isEmpty()) Habits.resume(this);
+        });
     tracking = false;
     retract(false);
     clearReveal();
@@ -259,6 +263,7 @@ public class Home extends Activity {
       show(false);
     }
     syncUsage();
+    if (!apps.isEmpty()) Habits.resume(this);
     if (returnFromOverlay) {
       returnFromOverlay = false;
       if (!Settings.canDrawOverlays(this)) put("overlay", "");
@@ -443,6 +448,7 @@ public class Home extends Activity {
                       webRefresh = false;
                       addHome(true);
                     } else checkTimer();
+                    Habits.resume(this);
                   });
             })
         .start();
@@ -2569,6 +2575,16 @@ public class Home extends Activity {
         muted);
     LinearLayout presets = box(true);
     b.addView(presets);
+    long suggested = number("preset" + pkg(k));
+    if (suggested > 0)
+      primary(
+          tile(
+              b,
+              "Start " + suggested + " min",
+              () -> {
+                close();
+                launchTimed(k, suggested * 60000L);
+              }));
     for (int n : new int[] {1, 5, 10, 15, 30})
       button(
               presets,
@@ -2776,6 +2792,7 @@ public class Home extends Activity {
       toast("Unable to open " + label(k));
       return;
     }
+    Habits.foreground(this, pkg(k), System.currentTimeMillis());
     if (durationMs > 0 && allowed(k) && foregroundApp(k)) {
       Focus.data(this).edit().putLong("left" + pkg(k), durationMs).apply();
     } else if (durationMs > 0 && allowed(k)) {
@@ -2971,11 +2988,13 @@ public class Home extends Activity {
     p.edit().putStringSet("eligible", ids).putInt("focusAccent", accent).apply();
   }
 
+  int habitRequest;
   String usageRequest;
   boolean returnFromUsage;
   boolean usageStarting;
 
   void readUsageRequest(Intent i) {
+    if (Habits.OPEN.equals(i.getAction())) habitRequest = i.getIntExtra("habit", 0);
     if (Compatibility.OPEN.equals(i.getAction())) usageRequest = i.getStringExtra("id");
   }
 
@@ -3602,6 +3621,9 @@ public class Home extends Activity {
         });
     o.section("Shortcuts", "chrome web apps links website");
     o.add("Shortcuts", () -> addHome(true));
+    o.section("Habits & analytics", "reminder repeat routine saved usage limits");
+    o.add("Habits", () -> Habits.show(this));
+    o.add("Analytics", () -> Analytics.show(this));
     o.section("Timers & focus", "usage access banking foreground permissions");
     o.add(
         "Compatibility mode  ·  " + (!compat() ? "Off" : usageReady() ? "On" : "Setup"),
@@ -3755,9 +3777,11 @@ public class Home extends Activity {
                   if (i == 2)
                     for (String k : p.getAll().keySet())
                       if (k.matches(
-                          "(boot|elapsed)?(weekly|skip|block|delay|timed|intent|pause|essential|cooldown|budget|friction|overlay).*"))
+                          "(boot|elapsed)?(preset|weekly|skip|block|delay|timed|intent|pause|essential|cooldown|budget|friction|overlay).*"))
                         put(k, "");
                   if (i == 3) {
+                    for (Habits.Item a : Habits.list(this)) a.cancel(this);
+                    Habits.prefs(this).edit().clear().apply();
                     weather.clear();
                     p.edit().clear().apply();
                     Updates.schedule(this);

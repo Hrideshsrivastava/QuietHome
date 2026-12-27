@@ -156,6 +156,7 @@ public final class Focus extends AccessibilityService {
     if (!getSystemService(PowerManager.class).isInteractive()
         || getSystemService(KeyguardManager.class).isKeyguardLocked()) return;
     sleeping = "";
+    if (enabled()) Habits.foreground(this, id, System.currentTimeMillis());
     enter(id);
   }
 
@@ -205,6 +206,7 @@ public final class Focus extends AccessibilityService {
 
   void save() {
     saved = last;
+    Analytics.archive(d, app, day);
     d.edit()
         .putLong("left" + app, remaining)
         .putLong("used" + app, used)

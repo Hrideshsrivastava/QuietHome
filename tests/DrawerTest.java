@@ -394,4 +394,61 @@ public class DrawerTest {
         Shadows.shadowOf(tracker).getNextStartedActivity().getComponent().getClassName());
     tracker.onDestroy();
   }
+
+  @Test
+  public void habitScheduleAndExit() {
+    Habits.Item a = new Habits.Item("org.a/.Main", "Practice");
+    a.days = 1;
+    java.time.LocalDateTime monday = java.time.LocalDateTime.parse("2026-01-05T08:00");
+    assertEquals(monday, a.next(monday.minusMinutes(1)));
+    assertEquals(monday.plusWeeks(1), a.next(monday));
+    a.save(home, java.time.LocalDateTime.now().minusMinutes(1));
+    new Habits().onReceive(home, new Intent().putExtra("habit", a.id));
+    long now = System.currentTimeMillis();
+    Habits.foreground(home, "org.a", now);
+    Habits.foreground(home, "com.android.systemui", now);
+    Habits.foreground(home, "org.a", now);
+    assertEquals("using", Habits.list(home).get(0).state);
+    Habits.foreground(home, "org.b", now);
+    assertEquals("review", Habits.list(home).get(0).state);
+    Habits.resume(home);
+    settle();
+    assertTrue(home.dialog.isShowing());
+    Habits.later(home, a, java.time.LocalDateTime.now().plusHours(1));
+    settle();
+    a.save(home, java.time.LocalDateTime.now().plusDays(1));
+    Habits.foreground(home, "org.a", System.currentTimeMillis());
+    assertEquals("", Habits.list(home).get(0).state);
+    assertEquals(1, Habits.list(home).get(0).days);
+    a.delete(home);
+    assertTrue(Habits.list(home).isEmpty());
+  }
+
+  @Test
+  public void habitCompletionAndAnalytics() {
+    java.time.LocalDate today = java.time.LocalDate.now();
+    Habits.Item a = new Habits.Item("org.a/.Main", "Read");
+    a.save(home, today.atStartOfDay());
+    Habits.show(home);
+    settle();
+    a.complete(home);
+    assertEquals(today.plusDays(1).atTime(8, 0), Habits.list(home).get(0).due);
+    assertEquals(1, Habits.prefs(home).getInt("done" + today, 0));
+    android.content.SharedPreferences p = Focus.data(home);
+    p.edit()
+        .putString("dayorg.a", today.minusDays(7).toString())
+        .putLong("usedorg.a", 600000)
+        .apply();
+    Analytics.archive(p, "org.a", today);
+    p.edit().putString("dayorg.a", today.toString()).putLong("usedorg.a", 120000).apply();
+    assertEquals(600000, Analytics.usage(p, "org.a", today.minusDays(7)));
+    assertEquals(120000, Analytics.usage(p, "org.a", today));
+    Analytics.show(home);
+    settle();
+    Analytics.detail(home, a.key);
+    settle();
+    assertTrue(home.dialog.isShowing());
+    Focus.clear(home);
+    assertEquals(0, Analytics.usage(p, "org.a", today.minusDays(7)));
+  }
 }
