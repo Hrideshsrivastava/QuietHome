@@ -112,6 +112,10 @@ final class Analytics {
       }
       if (sum > 0 || h.promptForTime(id) || h.number("budget" + id) > 0) times.put(k, sum);
     }
+    long weekly = 0;
+    for (long value : totals) weekly += value;
+    Dashboard.text(h, b, "Tracked apps  ·  " + duration(weekly), 16, h.muted, false);
+    Dashboard.space(h, b, 8);
     chart(h, b, totals, today);
     LinearLayout summary = Dashboard.pair(h, b);
     Dashboard.card(
@@ -126,9 +130,30 @@ final class Analytics {
                 "Close",
                 () -> {}));
     Dashboard.card(h, summary, "Habits done", "" + done, () -> Habits.show(h));
+    Practice.summary(h, b, today);
     Dashboard.space(h, b, 16);
     Dashboard.text(h, b, "Time per app", 22, h.ink, true);
     Dashboard.text(h, b, duration(totals[6]) + " today  ·  Tracked apps", 14, h.muted, false);
+    h.button(
+        b,
+        "Include apps without limits  ·  " + h.state("allUsage"),
+        15,
+        h.accent,
+        () -> {
+          if (h.on("allUsage")) {
+            h.put("allUsage", "");
+            show(h);
+          } else
+            h.menu(
+                "Count foreground time for visible, non-essential apps, including apps without"
+                    + " limits? Totals stay on this phone.",
+                "Include apps",
+                () -> {
+                  h.put("allUsage", "1");
+                  h.registerApps();
+                  show(h);
+                });
+        });
     List<String> keys = new ArrayList<>(times.keySet());
     keys.sort((x, y) -> Long.compare(times.get(y), times.get(x)));
     if (!keys.isEmpty() && !times.containsKey(h.selectedUsage)) h.selectedUsage = keys.get(0);

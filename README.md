@@ -1,10 +1,18 @@
-# Quiet Home 0.9.0
+# Quiet Home 0.10.0
 
 Android 14–16 preview. The package and signer match 0.1 and 0.2.0. The 0.2.0 updater points at an obsolete repository. Install over the previous version without uninstalling. Keep the signing key backed up outside Git.
 
 ## Habits and analytics
 
 Swipe left from Settings or tap Habits & analytics. The full-screen page has two tabs. Swipe right to return to Settings. Tap a habit for options or hold it to edit its schedule.
+
+The dashboard uses Android monochrome app artwork tinted with your chosen accent, with initials or line art as a fallback.
+
+Under Habits → Add habit → Offline activity, select Reading, Exercise or Custom activity. Tap a habit to time or complete it. The Pomodoro and Stopwatch buttons at the top also work without a schedule. Only one activity timer runs at once. You can use other apps or lock the screen while timing. A phone reboot interrupts the running interval. Previously paused or saved time remains.
+
+Pomodoro suggests 25 minutes of focus and a 5-minute break. Pick your own durations before starting. Allow notifications and precise alarms to hear when a phase ends. Start each break or next round when ready. Finish & save time logs duration without marking a habit done. Finish & mark habit done does both for a due habit.
+
+Analytics shows app time and timed activities separately to avoid adding overlapping minutes. Timers are grouped by activity name. Breaks are separate from focus and stopwatch time. Manual check-ins count as completions without adding minutes. Activity totals and per-name completions are local and pruned to 28 days when new entries are saved. Include apps without limits is optional and applies to visible, eligible non-essential apps with foreground tracking. Turning it off stops additional tracking and keeps previous totals.
 
 Under Habits → Add habit, select an installed app, web app, pinned shortcut or website saved in Settings → Shortcuts. Name the activity and select a time and weekdays. Enable notifications. For punctual reminders, allow precise alarms under Session timers. Without that permission Android can batch reminders. Quiet Home restores the schedule after a reboot. A reminder opens a choice to start or reschedule. It never forces the app to launch.
 
@@ -102,7 +110,7 @@ Build verification covered APK v3 signature, manifest inspection and 5,760 local
 
 ## Updates on phones
 
-Install 0.9.0 once on each phone. In All apps → Settings → App updates, allow Quiet Home as an installation source and enable automatic updates. After returning from Android settings reopen App updates. An unmetered background check runs roughly twice daily when the battery permits. Scheduling resumes when Home opens after reboot. Android may require confirmation. Use Check and install latest while the launcher is open if prompted. To stop automatic checks disable the toggle. Revoke installation access in Android settings if desired.
+Install 0.10.0 once on each phone. In All apps → Settings → App updates, allow Quiet Home as an installation source and enable automatic updates. After returning from Android settings reopen App updates. An unmetered background check runs roughly twice daily when the battery permits. Scheduling resumes when Home opens after reboot. Android may require confirmation. Use Check and install latest while the launcher is open if prompted. To stop automatic checks disable the toggle. Revoke installation access in Android settings if desired.
 
 The app requests Internet, network state and installer permissions. Network requests expose ordinary connection metadata to GitHub. No launcher preferences or app lists are uploaded. The installer verifies the exact package, increasing version code and matching certificate before submitting a full APK to Android. Updates may restart the launcher.
 
@@ -112,7 +120,7 @@ The public Hrideshsrivastava/QuietHome repository hosts the source and GitHub Re
 
 For first-time provisioning with owner GitHub CLI access, run bash setup-github.sh from this directory. It expects ../private-signing/QuietHome.p12 and ../private-signing/password, or set SIGNING_DIR to their directory. Back these up securely. The script sets SIGNING_KEY and STORE_PASS as encrypted repository secrets. The workflow publishes with the built-in GitHub Actions token. Restrict workflow and tag changes to trusted maintainers.
 
-For later releases increase versionCode and versionName in AndroidManifest.xml, update RELEASE.md with public notes, commit and push main. Push the matching tag, for example git tag v0.9.0 followed by git push origin v0.9.0. Alternatively run Publish Quiet Home from Actions on main after changing the versions. The workflow tests, signs, verifies and publishes APK, checksum and version.txt. Do not reuse version codes. Roll back by releasing fixed code with a higher version.
+For later releases increase versionCode and versionName in AndroidManifest.xml, update RELEASE.md with public notes, commit and push main. Push the matching tag, for example git tag v0.10.0 followed by git push origin v0.10.0. Alternatively run Publish Quiet Home from Actions on main after changing the versions. The workflow tests, signs, verifies and publishes APK, checksum and version.txt. Do not reuse version codes. Roll back by releasing fixed code with a higher version.
 
 Verify the Actions run, public release assets, and an upgrade on a test phone with saved favorites before broad deployment. Local tests cover schedule boundaries, signature continuity and simulated publication. Android installation still needs device verification.
 

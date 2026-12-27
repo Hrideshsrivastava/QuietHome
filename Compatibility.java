@@ -401,6 +401,8 @@ public final class Compatibility extends Service {
         && prefs.getStringSet("eligible", Collections.emptySet()).contains(id)
         && !get("essential" + id).equals("1")
         && (timed(id)
+            || (get("allUsage").equals("1")
+                && prefs.getStringSet("visiblePackages", Collections.emptySet()).contains(id))
             || number("budget" + id) > 0
             || future("block" + id)
             || !get("weekly" + id).isEmpty());

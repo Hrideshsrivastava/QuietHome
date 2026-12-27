@@ -128,10 +128,10 @@ final class Dashboard {
         false);
     space(h, b, 9);
     Analytics.bar(h, b, done, total);
+    Practice.shortcuts(h, b);
     space(h, b, 14);
     if (current.isEmpty() && future.isEmpty()) {
-      h.txt(
-          b, "Choose an app, web app or saved link and the days you want a reminder.", 16, h.muted);
+      h.txt(b, "Start a routine with an offline activity, an app or a saved link.", 16, h.muted);
     }
     current.sort(
         Comparator.comparing(
@@ -145,7 +145,22 @@ final class Dashboard {
         h,
         b,
         "＋  Add habit",
-        () -> Habits.pick(h, k -> Habits.edit(h, new Habits.Item(k, h.label(k)))));
+        () ->
+            Habits.pick(
+                h,
+                k -> {
+                  if (k.equals("offline:custom"))
+                    h.ask(
+                        "Activity name",
+                        "",
+                        48,
+                        name -> {
+                          if (!name.isEmpty()) Habits.edit(h, new Habits.Item(k, name));
+                        });
+                  else
+                    Habits.edit(
+                        h, new Habits.Item(k, Habits.offline(k) ? Habits.activity(k) : h.label(k)));
+                }));
     h.button(b, "Habit banners", 16, h.muted, () -> HabitBanner.settings(h)).setGravity(17);
     if (!h.getSystemService(android.app.NotificationManager.class).areNotificationsEnabled())
       h.tile(
@@ -191,7 +206,10 @@ final class Dashboard {
       icon(h, row, a.key);
       LinearLayout copy = h.box(false);
       h.flex(row, copy);
-      String title = h.visible(a.key) ? h.label(a.key) : "Unavailable";
+      String title =
+          Habits.offline(a.key)
+              ? "Offline activity"
+              : h.visible(a.key) ? h.label(a.key) : "Unavailable";
       text(h, copy, a.name, 18, h.ink, true).setMaxLines(2);
       TextView sub =
           text(h, copy, title.equals(a.name) ? h.sourceHint(a.key) : title, 14, h.muted, false);
@@ -229,8 +247,36 @@ final class Dashboard {
             }
             float x = getWidth() / 2f, y = getHeight() / 2f, r = x * .65f;
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            p.setColor(h.ink);
-            if (h.site(k) || k.contains("/@")) {
+            p.setColor(h.accent);
+            if (Habits.offline(k)) {
+              p.setStyle(Paint.Style.STROKE);
+              p.setStrokeCap(Paint.Cap.ROUND);
+              c.translate(x, y);
+              c.scale(r, r);
+              p.setStrokeWidth(.12f);
+              if (k.equals("offline:book")) {
+                Path book = new Path();
+                book.moveTo(0, -.55f);
+                book.quadTo(.45f, -.82f, .93f, -.68f);
+                book.lineTo(.93f, .62f);
+                book.quadTo(.5f, .46f, 0, .76f);
+                book.close();
+                c.drawPath(book, p);
+                c.scale(-1, 1);
+                c.drawPath(book, p);
+              } else if (k.equals("offline:exercise")) {
+                c.rotate(-32);
+                c.drawLine(-1, 0, 1, 0, p);
+                for (int sign : new int[] {-1, 1}) {
+                  c.drawLine(sign * .56f, -.6f, sign * .56f, .6f, p);
+                  c.drawLine(sign * .82f, -.36f, sign * .82f, .36f, p);
+                }
+              } else {
+                c.drawCircle(0, 0, .83f, p);
+                c.drawLine(-.4f, 0, -.1f, .31f, p);
+                c.drawLine(-.1f, .31f, .43f, -.32f, p);
+              }
+            } else if (h.site(k) || k.contains("/@")) {
               p.setStrokeWidth(h.dp(1));
               p.setStyle(Paint.Style.STROKE);
               c.drawCircle(x, y, r, p);
@@ -246,7 +292,7 @@ final class Dashboard {
                 p.setTextSize(h.dp(22));
                 p.setTextAlign(Paint.Align.CENTER);
                 p.setTypeface(Typeface.DEFAULT_BOLD);
-                p.setColor(Color.WHITE);
+                p.setColor(h.accent);
                 c.drawText(
                     label
                         .substring(0, label.offsetByCodePoints(0, 1))
@@ -262,11 +308,7 @@ final class Dashboard {
     space(h, row, 12);
     icon.setBackground(h.round(h.surface(), 12));
     icon.setClipToOutline(true);
-    if (!h.site(k) && !k.contains("/@"))
-      icon.setBackground(
-          h.round(
-              Color.HSVToColor(new float[] {Math.floorMod(k.hashCode(), 360), .58f, .65f}), 12));
-    if (h.site(k)) return;
+    if (h.site(k) || Habits.offline(k)) return;
     ShortcutInfo shortcut = h.websites.get(k);
     icon.post(
         () ->
@@ -280,15 +322,19 @@ final class Dashboard {
                                     shortcut, h.getResources().getDisplayMetrics().densityDpi)
                             : h.getPackageManager()
                                 .getActivityIcon(ComponentName.unflattenFromString(k));
-                    if (image != null)
+                    if (image instanceof AdaptiveIconDrawable) {
+                      Drawable mono = ((AdaptiveIconDrawable) image).getMonochrome();
+                      if (mono == null) return;
                       h.runOnUiThread(
                           () -> {
                             if (!icon.isAttachedToWindow()) return;
-                            icon.setBackground(null);
+                            mono.mutate().setTint(h.accent);
                             icon.clearColorFilter();
                             icon.setPadding(0, 0, 0, 0);
-                            icon.setImageDrawable(image);
+                            icon.setImageDrawable(
+                                new AdaptiveIconDrawable(new ColorDrawable(h.surface()), mono));
                           });
+                    }
                   } catch (PackageManager.NameNotFoundException | RuntimeException missing) {
                   }
                 }));

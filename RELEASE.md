@@ -1,6 +1,7 @@
-Quiet Home 0.9.0 • Android 14–16 preview
+Quiet Home 0.10.0 • Android 14–16 preview
 
-- Swipe left from Settings for a full-screen Habits and Analytics page. Switch tabs at the top or swipe right to return to Settings.
-- Follow today's timeline with app icons, scheduled times, completion marks and upcoming reminders. Hold a habit to edit it.
-- Add installed web apps, pinned Android shortcuts and links saved under Settings → Shortcuts. For links and shortcuts, launch from Quiet Home and return Home to check in.
-- Explore the seven-day chart and tap an app to change its daily limit or suggested session duration. Individual browser tabs do not expose separate usage totals.
+- Dashboard icons use the selected accent. Apps with no Android monochrome artwork use initials. Offline habits use line icons.
+- In Habits → Add habit → Offline activity, choose Reading, Exercise or Custom activity. Schedule, reschedule and complete these without launching an app.
+- Tap Pomodoro or Stopwatch in Habits for a standalone activity, or start from an individual habit. Focus defaults to 25 minutes and breaks to 5 minutes. Choose both durations, pause, resume and save time.
+- Analytics shows seven days of app use, timed activities, habit completions, focus rounds and break time. App and timer durations can overlap and are kept separate.
+- Optional Include apps without limits counts foreground use of eligible visible apps on this phone. It adds no restrictions.

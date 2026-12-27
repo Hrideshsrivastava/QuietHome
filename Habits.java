@@ -18,6 +18,16 @@ public final class Habits extends BroadcastReceiver {
     return c.getSharedPreferences("habits", 0);
   }
 
+  static boolean offline(String k) {
+    return k.startsWith("offline:");
+  }
+
+  static String activity(String k) {
+    return k.equals("offline:book")
+        ? "Reading"
+        : k.equals("offline:exercise") ? "Exercise" : "My activity";
+  }
+
   static class Item {
     int id, days = 127;
     String name, key, state = "";
@@ -139,15 +149,19 @@ public final class Habits extends BroadcastReceiver {
     }
 
     void complete(Context c) {
+      if (id > 0 && Practice.data(c).getInt("habit", 0) == id) Practice.stop(c);
       LocalDate today = LocalDate.now();
       SharedPreferences p = prefs(c);
+      String activityKey = "completed" + today + "|" + name;
       SharedPreferences.Editor e =
           p.edit()
+              .putInt(activityKey, p.getInt(activityKey, 0) + 1)
               .putInt("done" + today, p.getInt("done" + today, 0) + 1)
               .putString("last" + id, today.toString());
       for (String k : p.getAll().keySet())
-        if (k.startsWith("done") && k.substring(4).compareTo(today.minusDays(27).toString()) < 0)
-          e.remove(k);
+        if ((k.startsWith("done") && k.substring(4).compareTo(today.minusDays(27).toString()) < 0)
+            || (k.startsWith("completed")
+                && k.substring(9).compareTo(today.minusDays(27).toString()) < 0)) e.remove(k);
       e.apply();
       save(c, next(today.atTime(LocalTime.MAX)));
     }
@@ -220,6 +234,11 @@ public final class Habits extends BroadcastReceiver {
 
   static void resume(Home h) {
     foreground(h, h.getPackageName(), System.currentTimeMillis());
+    if (h.timerRequest) {
+      h.timerRequest = false;
+      Practice.screen(h);
+      return;
+    }
     int id = h.habitRequest;
     h.habitRequest = 0;
     for (Item a : list(h)) {
@@ -242,12 +261,22 @@ public final class Habits extends BroadcastReceiver {
           && (links || (!h.site(k) && !h.websites.containsKey(k)))
           && (links && h.web(k) || !h.safe.contains(h.pkg(k)))) keys.add(k);
     keys.sort(Comparator.comparing(h::drawerName, String.CASE_INSENSITIVE_ORDER));
+    if (links) names.add("＋  Offline activity");
     for (String k : keys)
       names.add(h.web(k) ? h.label(k) + "  ·  " + h.sourceHint(k) : h.drawerName(k));
     h.choose(
         links ? "App, web app or shortcut" : "Choose an app",
         names,
-        i -> select.accept(keys.get(i)));
+        i -> {
+          if (links && i == 0)
+            h.choose(
+                "Offline activity",
+                Arrays.asList("Reading", "Exercise", "Custom activity"),
+                j ->
+                    select.accept(
+                        new String[] {"offline:book", "offline:exercise", "offline:custom"}[j]));
+          else select.accept(keys.get(i - (links ? 1 : 0)));
+        });
   }
 
   static String date(LocalDate d) {
@@ -279,6 +308,7 @@ public final class Habits extends BroadcastReceiver {
     LinearLayout identity = h.box(true);
     b.addView(identity);
     Dashboard.icon(h, identity, a.key);
+
     h.tile(
         identity,
         a.name,
@@ -293,7 +323,9 @@ public final class Habits extends BroadcastReceiver {
                 }));
     h.tile(
         b,
-        "App  ·  " + (h.visible(a.key) ? h.label(a.key) : "Choose again"),
+        offline(a.key)
+            ? "Offline  ·  " + (a.key.equals("offline:custom") ? "Custom" : activity(a.key))
+            : "App  ·  " + (h.visible(a.key) ? h.label(a.key) : "Choose again"),
         () ->
             pick(
                 h,
@@ -356,7 +388,7 @@ public final class Habits extends BroadcastReceiver {
             b,
             "Save schedule",
             () -> {
-              if (a.days == 0 || !h.visible(a.key)) {
+              if (a.days == 0 || (!offline(a.key) && !h.visible(a.key))) {
                 h.toast("Choose an app and at least one day");
                 return;
               }
@@ -418,7 +450,11 @@ public final class Habits extends BroadcastReceiver {
     }
     h.txt(
         b,
-        (h.visible(a.key) ? h.label(a.key) : "App unavailable") + "  ·  " + when(h, a),
+        (offline(a.key)
+                ? "Offline activity"
+                : h.visible(a.key) ? h.label(a.key) : "App unavailable")
+            + "  ·  "
+            + when(h, a),
         16,
         h.muted);
     if (!check && h.visible(a.key) && !a.due.isAfter(LocalDateTime.now()))
@@ -430,6 +466,7 @@ public final class Habits extends BroadcastReceiver {
                 h.close();
                 h.open(a.key);
               }));
+    if (!check) Practice.tools(h, b, a);
     if (!a.due.toLocalDate().isAfter(LocalDate.now())) {
       TextView done =
           h.tile(

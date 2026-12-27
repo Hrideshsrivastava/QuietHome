@@ -176,7 +176,8 @@ final class HabitBanner extends LinearLayout {
     text.setPadding(dp(10), 0, dp(8), 0);
     addView(text, new LayoutParams(0, -2, 1));
     String label = "Duolingo";
-    if (item != null) {
+    if (item != null && Habits.offline(item.key)) label = "Offline activity";
+    else if (item != null) {
       String pkg = item.key.split("/")[0];
       try {
         label =

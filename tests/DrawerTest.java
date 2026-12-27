@@ -606,4 +606,93 @@ public class DrawerTest {
     Habits.launched(home, pin);
     assertEquals("using", new Habits.Item(Habits.prefs(home), b.id).state);
   }
+
+  @Test
+  public void offlineHabitAndStopwatch() {
+    Habits.show(home);
+    settle();
+    findText(home.body, "＋  Add habit").performClick();
+    settle();
+    findText(home.dialog.getWindow().getDecorView(), "＋  Offline activity").performClick();
+    settle();
+    findText(home.dialog.getWindow().getDecorView(), "Exercise").performClick();
+    settle();
+    findText(home.body, "Save schedule").performClick();
+    settle();
+    Habits.Item a = Habits.list(home).get(0);
+    assertTrue(Habits.offline(a.key));
+    assertEquals("Exercise", a.name);
+    a.save(home, java.time.LocalDateTime.now().minusMinutes(1));
+    Habits.detail(home, a);
+    settle();
+    findText(home.dialog.getWindow().getDecorView(), "Stopwatch").performClick();
+    settle();
+    findText(home.body, "Start Stopwatch").performClick();
+    settle();
+    findText(home.body, "Pause").performClick();
+    settle();
+    long saved = Practice.elapsed(home);
+    assertTrue(saved > 0);
+    settle();
+    assertEquals(saved, Practice.elapsed(home));
+    findText(home.body, "Resume").performClick();
+    settle();
+    assertTrue(Practice.elapsed(home) > saved);
+    findText(home.body, "Finish & mark habit done").performClick();
+    settle();
+    assertTrue(Practice.mode(home).isEmpty());
+    Analytics.show(home);
+    settle();
+    assertTrue(findText(home.body, "Exercise").getText().toString().contains("1 done"));
+  }
+
+  @Test
+  public void focusExpiresOnceAndBreakIsSeparate() {
+    Practice.start(home, Practice.FOCUS, "Study", 0, 1000);
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2));
+    Practice.reconcile(home);
+    Practice.reconcile(home);
+    assertTrue(Practice.finished(home));
+    assertEquals(1000, Practice.elapsed(home));
+    String day = java.time.LocalDate.now().toString();
+    assertEquals(1, Practice.data(home).getInt("round" + day, 0));
+    assertEquals(1000, Practice.data(home).getLong("log" + day + "|Pomodoro|Study", 0));
+    Practice.start(home, Practice.BREAK, "Study", 0, 1000);
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2));
+    Practice.reconcile(home);
+    assertEquals(1, Practice.data(home).getInt("round" + day, 0));
+    assertEquals(1000, Practice.data(home).getLong("log" + day + "|Break|Study", 0));
+    Practice.reset(home);
+    assertTrue(Practice.data(home).getAll().isEmpty());
+  }
+
+  @Test
+  public void stopwatchSpansMidnight() {
+    java.util.Map<String, Long> parts = new java.util.HashMap<>();
+    long midnight =
+        java.time.LocalDate.parse("2026-08-02")
+            .atStartOfDay(java.time.ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli();
+    Practice.split(parts, midnight - 90000, 120000, Practice.WATCH, "Walk");
+    assertEquals(Long.valueOf(90000), parts.get("log2026-08-01|Stopwatch|Walk"));
+    assertEquals(Long.valueOf(30000), parts.get("log2026-08-02|Stopwatch|Walk"));
+  }
+
+  @Test
+  public void optionalAnalyticsNeverAddsALimit() {
+    Compatibility s = reminderService();
+    home.put("timedorg.a", "0");
+    home.put("allUsage", "");
+    assertFalse(s.tracked());
+    home.put("allUsage", "1");
+    assertFalse(s.tracked());
+    home.p.edit().putStringSet("visiblePackages", java.util.Collections.singleton("org.a")).apply();
+    assertTrue(s.tracked());
+    s.notifyLimit();
+    assertNull(s.reminder);
+    assertEquals("", s.lastAlert);
+    home.put("essentialorg.a", "1");
+    assertFalse(s.tracked());
+  }
 }

@@ -1997,6 +1997,7 @@ public class Home extends Activity {
                   "Hide",
                   () -> {
                     put("hidden" + k, "1");
+                    registerApps();
                     a.remove(k);
                     save("pins", a);
                     show(drawer);
@@ -3030,15 +3031,25 @@ public class Home extends Activity {
     Set<String> ids = new HashSet<>();
     for (String k : apps.keySet())
       if (!site(k) && !websites.containsKey(k) && !safe.contains(pkg(k))) ids.add(pkg(k));
-    p.edit().putStringSet("eligible", ids).putInt("focusAccent", accent).apply();
+    Set<String> visiblePackages = new HashSet<>();
+    for (String k : apps.keySet())
+      if (visible(k) && !site(k) && !websites.containsKey(k) && ids.contains(pkg(k)))
+        visiblePackages.add(pkg(k));
+    p.edit()
+        .putStringSet("visiblePackages", visiblePackages)
+        .putStringSet("eligible", ids)
+        .putInt("focusAccent", accent)
+        .apply();
   }
 
+  boolean timerRequest;
   int habitRequest;
   String usageRequest;
   boolean returnFromUsage;
   boolean usageStarting;
 
   void readUsageRequest(Intent i) {
+    if (Practice.OPEN.equals(i.getAction())) timerRequest = true;
     if (Habits.OPEN.equals(i.getAction())) habitRequest = i.getIntExtra("habit", 0);
     if (Compatibility.OPEN.equals(i.getAction())) usageRequest = i.getStringExtra("id");
   }
@@ -3660,6 +3671,7 @@ public class Home extends Activity {
                         "Restore",
                         () -> {
                           put("hidden" + k, "");
+                          registerApps();
                           show(true);
                         });
                     a.showMenu(label(k));
@@ -3819,7 +3831,11 @@ public class Home extends Activity {
                     Focus.clear(this);
                     put("mode", "compat");
                     put("strict", "");
-                    p.edit().remove("eligible").apply();
+                    p.edit()
+                        .remove("eligible")
+                        .remove("visiblePackages")
+                        .remove("allUsage")
+                        .apply();
                     if (Focus.service != null) Focus.service.disableSelf();
                   }
                   if (i == 2)
@@ -3830,6 +3846,7 @@ public class Home extends Activity {
                   if (i == 3) {
                     for (Habits.Item a : Habits.list(this)) a.cancel(this);
                     Habits.prefs(this).edit().clear().apply();
+                    Practice.reset(this);
                     weather.clear();
                     p.edit().clear().apply();
                     Updates.schedule(this);

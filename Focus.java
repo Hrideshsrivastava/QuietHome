@@ -172,6 +172,8 @@ public final class Focus extends AccessibilityService {
         || on("essential" + id)
         || !enabled()) return;
     if (!timed(id)
+        && !(on("allUsage")
+            && p.getStringSet("visiblePackages", java.util.Collections.emptySet()).contains(id))
         && num("budget" + id) == 0
         && !future("block" + id)
         && get("weekly" + id).isEmpty()) return;
