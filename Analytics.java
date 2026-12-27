@@ -65,10 +65,11 @@ final class Analytics {
       fill.setBackground(h.round(values[i] == 0 ? h.muted : h.accent, 4));
       col.addView(fill, h.dp(14), h.dp(2 + (int) (82 * values[i] / peak)));
       h.txt(
-          col,
-          date.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.getDefault()),
-          11,
-          i == 6 ? h.accent : h.ink);
+              col,
+              date.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.getDefault()),
+              11,
+              i == 6 ? h.accent : h.ink)
+          .setGravity(Gravity.CENTER);
       col.setContentDescription(Habits.date(date) + ", " + duration(values[i]));
       String label = Habits.date(date) + "  ·  " + duration(values[i]);
       col.setOnClickListener(v -> h.toast(label));
@@ -77,7 +78,11 @@ final class Analytics {
   }
 
   static void show(Home h) {
-    LinearLayout b = h.panel("Analytics");
+    h.openDashboard(true);
+  }
+
+  static void content(Home h, LinearLayout b) {
+    Dashboard.headline(h, b, "Last 7 days");
     LocalDate today = LocalDate.now();
     SharedPreferences p = Focus.data(h);
     long[] totals = new long[7];
@@ -107,32 +112,106 @@ final class Analytics {
       }
       if (sum > 0 || h.promptForTime(id) || h.number("budget" + id) > 0) times.put(k, sum);
     }
-    h.txt(b, duration(totals[6]) + " today  ·  Tracked apps", 18, h.ink);
     chart(h, b, totals, today);
-    h.txt(b, "Estimated time saved", 15, h.muted);
-    h.txt(b, pairs == 0 ? "Building a baseline" : duration(Math.max(0, change)), 25, h.accent);
-    h.txt(
-        b,
-        "Last 7 complete days vs the previous week. Only weekdays with recorded use of the same app"
-            + " in both weeks count.",
-        14,
-        h.muted);
-    h.tile(b, "Habits done  ·  " + done + " in 7 days", () -> Habits.show(h));
-    h.txt(b, "Time per app  ·  Last 7 days", 18, h.ink);
-    if (!h.usageReady() && !Focus.ready())
-      h.tile(b, "Set up foreground tracking", h::compatibilitySettings);
+    LinearLayout summary = Dashboard.pair(h, b);
+    Dashboard.card(
+        h,
+        summary,
+        "Est. time saved",
+        pairs == 0 ? "Learning" : duration(Math.max(0, change)),
+        () ->
+            h.menu(
+                "Last 7 complete days vs the previous week. Only matching days with use of the same"
+                    + " app in both weeks count.",
+                "Close",
+                () -> {}));
+    Dashboard.card(h, summary, "Habits done", "" + done, () -> Habits.show(h));
+    Dashboard.space(h, b, 16);
+    Dashboard.text(h, b, "Time per app", 22, h.ink, true);
+    Dashboard.text(h, b, duration(totals[6]) + " today  ·  Tracked apps", 14, h.muted, false);
     List<String> keys = new ArrayList<>(times.keySet());
     keys.sort((x, y) -> Long.compare(times.get(y), times.get(x)));
+    if (!keys.isEmpty() && !times.containsKey(h.selectedUsage)) h.selectedUsage = keys.get(0);
+    LinearLayout controls = h.box(false);
+    List<TextView> labels = new ArrayList<>();
     for (String k : keys) {
-      h.button(
-          b, h.drawerName(k) + "  ·  " + duration(times.get(k)), 17, h.ink, () -> detail(h, k));
-      bar(h, b, times.get(k), times.get(keys.get(0)));
+      LinearLayout row = h.box(true);
+      row.setMinimumHeight(h.dp(68));
+      b.addView(row);
+      Dashboard.icon(h, row, k);
+      LinearLayout body = h.box(false);
+      h.flex(row, body);
+      LinearLayout title = h.box(true);
+      body.addView(title);
+      TextView label =
+          Dashboard.text(
+              h, title, h.drawerName(k), 16, k.equals(h.selectedUsage) ? h.accent : h.ink, true);
+      labels.add(label);
+      label.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+      label.setSingleLine();
+      label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+      Dashboard.text(h, title, duration(times.get(k)), 14, h.ink, false);
+      Dashboard.space(h, body, 5);
+      bar(h, body, times.get(k), times.get(keys.get(0)));
+      row.setFocusable(true);
+      row.setOnClickListener(
+          v -> {
+            h.selectedUsage = k;
+            for (TextView t : labels) t.setTextColor(t == label ? h.accent : h.ink);
+            controls(h, controls, k);
+            ((LinearLayout) controls.getParent()).removeView(controls);
+            b.addView(controls, b.indexOfChild(row) + 1);
+          });
     }
-    h.tile(b, "＋  Set app limits", () -> Habits.pick(h, k -> detail(h, k)));
-    h.present(b);
+    if (!keys.isEmpty()) {
+      b.addView(controls);
+      controls(h, controls, h.selectedUsage);
+    } else h.txt(b, "Set a limit to start tracking an app.", 15, h.muted);
+    if (!h.usageReady() && !Focus.ready())
+      h.tile(b, "Set up foreground tracking", h::compatibilitySettings);
+    Dashboard.outline(h, b, "＋  Set app limits", () -> Habits.pick(h, false, k -> detail(h, k)));
+  }
+
+  static void controls(Home h, LinearLayout b, String k) {
+    b.removeAllViews();
+    String id = h.pkg(k);
+    long limit = h.number("budget" + id), preset = h.number("preset" + id);
+    LinearLayout row = Dashboard.pair(h, b);
+    Dashboard.card(
+        h,
+        row,
+        "Daily limit  ✎",
+        limit == 0 ? "Off" : duration(limit * 60000),
+        () ->
+            h.minutes(
+                "Daily limit in minutes",
+                limit == 0 ? 60 : (int) limit,
+                1440,
+                n -> {
+                  h.put("budget" + id, "" + n);
+                  controls(h, b, k);
+                }));
+    Dashboard.card(
+        h,
+        row,
+        "Session timer  ✎",
+        !h.promptForTime(id) ? "Off" : preset == 0 ? "Ask" : preset + " min",
+        () ->
+            h.minutes(
+                "Suggested session in minutes",
+                preset == 0 ? 15 : (int) preset,
+                180,
+                n -> {
+                  h.put("timed" + id, "1");
+                  h.put("preset" + id, "" + n);
+                  controls(h, b, k);
+                }));
+    h.button(b, "More controls  ·  " + h.label(k), 15, h.muted, () -> detail(h, k))
+        .setGravity(Gravity.CENTER);
   }
 
   static void detail(Home h, String k) {
+    h.selectedUsage = k;
     String id = h.pkg(k);
     LinearLayout b = h.panel(h.drawerName(k));
     SharedPreferences p = Focus.data(h);
@@ -219,7 +298,6 @@ final class Analytics {
           });
     }
     h.tile(b, "Opening pause & other rules", () -> h.rules(k));
-    h.button(b, "Back to analytics", 16, h.accent, () -> show(h));
-    h.present(b);
+    Dashboard.edit(h, b);
   }
 }

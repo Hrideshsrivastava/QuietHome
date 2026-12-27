@@ -1,18 +1,20 @@
-# Quiet Home 0.8.1
+# Quiet Home 0.9.0
 
 Android 14–16 preview. The package and signer match 0.1 and 0.2.0. The 0.2.0 updater points at an obsolete repository. Install over the previous version without uninstalling. Keep the signing key backed up outside Git.
 
 ## Habits and analytics
 
-In Settings → Habits, add an installed app, name the activity and select a time and weekdays. Enable notifications. For punctual reminders, allow precise alarms under Session timers. Without that permission Android can batch reminders. Quiet Home restores the schedule after a reboot. A reminder opens a choice to start or reschedule. It never forces the app to launch.
+Swipe left from Settings or tap Habits & analytics. The full-screen page has two tabs. Swipe right to return to Settings. Tap a habit for options or hold it to edit its schedule.
+
+Under Habits → Add habit, select an installed app, web app, pinned shortcut or website saved in Settings → Shortcuts. Name the activity and select a time and weekdays. Enable notifications. For punctual reminders, allow precise alarms under Session timers. Without that permission Android can batch reminders. Quiet Home restores the schedule after a reboot. A reminder opens a choice to start or reschedule. It never forces the app to launch.
 
 For a brief drop-down reminder, search Settings for Habit banners. Enable Compatibility mode with Usage Access, allow Display over other apps and turn on Habit banners. Preview banner uses a sample activity and needs only display permission. This setting is independent of full-screen timer overlays.
 
 Tap a banner to open the habit options. Swipe up to dismiss it or wait five seconds. Android accessibility timeout preferences can extend this. With notifications enabled a quiet copy remains in the shade. Regular notifications are used when the banner cannot be added, the screen is locked, Do Not Disturb is active, foreground detection is unavailable, or the last detected package matches the payment or system exclusions. Android may suppress overlays and foreground detection can lag. Disable display permission if a banking app requires it.
 
-When you open a due app through Quiet Home, returning Home asks whether you finished. Compatibility mode with Usage Access also detects external opens and sends a check-in notification on switching apps. Android may delay events or stop the service. You can always check in manually under Habits. An unresolved check-in stays pending. Each habit has one outstanding occurrence. Deferring it pauses intervening reminders until the chosen time, then keeps the original weekdays and clock time. Saved links and browser shortcuts do not have independent foreground identities.
+When you open a due app through Quiet Home, returning Home asks whether you finished. Compatibility mode with Usage Access also detects external opens and sends a check-in notification on switching apps. Android may delay events or stop the service. You can always check in manually under Habits. An unresolved check-in stays pending. Each habit has one outstanding occurrence. Deferring it pauses intervening reminders until the chosen time, then keeps the original weekdays and clock time. For a saved link or pinned shortcut, launch that specific entry from Quiet Home and return Home to check in. Android cannot identify a particular browser tab through Usage Access, so opening Chrome alone does not trigger a link habit.
 
-Settings → Analytics shows foreground time for visible apps with tracking rules. Tap an app to change its daily budget, session suggestion or remaining foreground minutes. Use Set app limits to configure another app. Budgets require active foreground tracking. The chart includes today. Estimated savings compare the last seven complete local days against the previous seven, summing differences only for matching apps and weekdays with recorded use in both periods. Increases offset decreases. The estimate cannot establish what caused a change.
+Settings → Analytics shows foreground time for visible apps with tracking rules. Tap an app to reveal its daily limit and session timer cards. More controls lets you change remaining foreground minutes or disable a limit. Use Set app limits to configure another app. Budgets require active foreground tracking. The chart includes today. Estimated savings compare the last seven complete local days against the previous seven, summing differences only for matching apps and weekdays with recorded use in both periods. Increases offset decreases. The estimate cannot establish what caused a change.
 
 Habit names, schedules, check-in state, daily completion counts and usage totals stay on device. Archived usage older than 14 days is pruned on daily rollover and old completion counts are pruned on completion. Reset everything cancels reminders and erases this data.
 
@@ -100,7 +102,7 @@ Build verification covered APK v3 signature, manifest inspection and 5,760 local
 
 ## Updates on phones
 
-Install 0.8.1 once on each phone. In All apps → Settings → App updates, allow Quiet Home as an installation source and enable automatic updates. After returning from Android settings reopen App updates. An unmetered background check runs roughly twice daily when the battery permits. Scheduling resumes when Home opens after reboot. Android may require confirmation. Use Check and install latest while the launcher is open if prompted. To stop automatic checks disable the toggle. Revoke installation access in Android settings if desired.
+Install 0.9.0 once on each phone. In All apps → Settings → App updates, allow Quiet Home as an installation source and enable automatic updates. After returning from Android settings reopen App updates. An unmetered background check runs roughly twice daily when the battery permits. Scheduling resumes when Home opens after reboot. Android may require confirmation. Use Check and install latest while the launcher is open if prompted. To stop automatic checks disable the toggle. Revoke installation access in Android settings if desired.
 
 The app requests Internet, network state and installer permissions. Network requests expose ordinary connection metadata to GitHub. No launcher preferences or app lists are uploaded. The installer verifies the exact package, increasing version code and matching certificate before submitting a full APK to Android. Updates may restart the launcher.
 
@@ -110,7 +112,7 @@ The public Hrideshsrivastava/QuietHome repository hosts the source and GitHub Re
 
 For first-time provisioning with owner GitHub CLI access, run bash setup-github.sh from this directory. It expects ../private-signing/QuietHome.p12 and ../private-signing/password, or set SIGNING_DIR to their directory. Back these up securely. The script sets SIGNING_KEY and STORE_PASS as encrypted repository secrets. The workflow publishes with the built-in GitHub Actions token. Restrict workflow and tag changes to trusted maintainers.
 
-For later releases increase versionCode and versionName in AndroidManifest.xml, update RELEASE.md with public notes, commit and push main. Push the matching tag, for example git tag v0.8.1 followed by git push origin v0.8.1. Alternatively run Publish Quiet Home from Actions on main after changing the versions. The workflow tests, signs, verifies and publishes APK, checksum and version.txt. Do not reuse version codes. Roll back by releasing fixed code with a higher version.
+For later releases increase versionCode and versionName in AndroidManifest.xml, update RELEASE.md with public notes, commit and push main. Push the matching tag, for example git tag v0.9.0 followed by git push origin v0.9.0. Alternatively run Publish Quiet Home from Actions on main after changing the versions. The workflow tests, signs, verifies and publishes APK, checksum and version.txt. Do not reuse version codes. Roll back by releasing fixed code with a higher version.
 
 Verify the Actions run, public release assets, and an upgrade on a test phone with saved favorites before broad deployment. Local tests cover schedule boundaries, signature continuity and simulated publication. Android installation still needs device verification.
 

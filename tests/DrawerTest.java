@@ -447,7 +447,8 @@ public class DrawerTest {
     settle();
     Analytics.detail(home, a.key);
     settle();
-    assertTrue(home.dialog.isShowing());
+    assertTrue(home.dashboardDetail);
+    assertTrue(home.dialog == null || !home.dialog.isShowing());
     Focus.clear(home);
     assertEquals(0, Analytics.usage(p, "org.a", today.minusDays(7)));
   }
@@ -531,5 +532,78 @@ public class DrawerTest {
       HabitBanner.clear();
       Compatibility.running = null;
     }
+  }
+
+  TextView findText(View v, String prefix) {
+    if (v instanceof TextView && ((TextView) v).getText().toString().startsWith(prefix))
+      return (TextView) v;
+    if (v instanceof ViewGroup) {
+      ViewGroup g = (ViewGroup) v;
+      for (int i = 0; i < g.getChildCount(); i++) {
+        TextView result = findText(g.getChildAt(i), prefix);
+        if (result != null) return result;
+      }
+    }
+    return null;
+  }
+
+  @Test
+  public void dashboardSwipeAndTabs() {
+    home.show(true, "Settings");
+    settle();
+    swipe(310, 288);
+    assertTrue(home.inSettings);
+    swipe(310, 20);
+    assertTrue(home.dashboard);
+    assertFalse(home.analyticsTab);
+    assertNotNull(findText(home.body, "Today"));
+    findText(home.body, "Analytics").performClick();
+    settle();
+    assertTrue(home.analyticsTab);
+    assertTrue(findText(home.body, "Habits done").getHeight() > 0);
+    assertTrue(home.dialog == null || !home.dialog.isShowing());
+    swipe(20, 310);
+    assertTrue(home.inSettings);
+    home.put("still", "1");
+    swipe(310, 20);
+    assertTrue(home.dashboard);
+    swipe(20, 310);
+    assertTrue(home.inSettings);
+  }
+
+  @Test
+  public void linkAndShortcutHabits() {
+    String site = "site.demo/link",
+        pin = "com.android.chrome/@abc",
+        pwa = "org.chromium.webapk.demo/.Main";
+    home.apps.put(site, "Planner");
+    home.apps.put(pin, "Journal");
+    home.websites.put(pin, null);
+    home.apps.put(pwa, "Study");
+    home.put("url" + site, "https://example.org/planner");
+    Habits.show(home);
+    settle();
+    findText(home.body, "＋  Add habit").performClick();
+    settle();
+    View picker = home.dialog.getWindow().getDecorView();
+    assertNotNull(findText(picker, "Journal"));
+    assertNotNull(findText(picker, "Study"));
+    findText(picker, "Planner").performClick();
+    settle();
+    assertTrue(home.dashboardDetail);
+    assertNotNull(findText(home.body, "Save schedule"));
+    Habits.Item a = new Habits.Item(site, "Plan"), b = new Habits.Item(pin, "Write");
+    a.save(home, java.time.LocalDateTime.now().minusHours(1));
+    b.save(home, java.time.LocalDateTime.now().minusMinutes(1));
+    Habits.foreground(home, "com.android.chrome", System.currentTimeMillis());
+    assertEquals("", new Habits.Item(Habits.prefs(home), b.id).state);
+    home.launchApp(site, 0, null);
+    assertEquals("https://example.org/planner", home.launched.getDataString());
+    Habits.foreground(home, "com.android.chrome", System.currentTimeMillis());
+    assertEquals("using", new Habits.Item(Habits.prefs(home), a.id).state);
+    Habits.resume(home);
+    assertEquals("review", new Habits.Item(Habits.prefs(home), a.id).state);
+    Habits.launched(home, pin);
+    assertEquals("using", new Habits.Item(Habits.prefs(home), b.id).state);
   }
 }

@@ -25,7 +25,15 @@ public class Home extends Activity {
   Map<String, String> apps = new LinkedHashMap<>();
   Set<String> safe = new HashSet<>();
   int bg, ink, accent, muted, align, size, gap;
-  boolean drawer, held, live, inSettings;
+  boolean drawer, held, live, inSettings, dashboard, analyticsTab, dashboardDetail;
+  String selectedUsage = "";
+
+  void openDashboard(boolean stats) {
+    close();
+    analyticsTab = stats;
+    show(true, "Dashboard");
+  }
+
   float x, y;
   int generation;
   String query = "";
@@ -151,6 +159,8 @@ public class Home extends Activity {
                 tracking = false;
                 retract(true);
               } else if (reveal != null) clearReveal();
+              else if (dashboardDetail) openDashboard(analyticsTab);
+              else if (dashboard) show(true, "ReturnSettings");
               else if (inSettings) show(true, "ToApps");
               else if (drawer) show(false);
             });
@@ -442,7 +452,8 @@ public class Home extends Activity {
                     registerApps();
                     if (!live) return;
                     if (!drawer && (changed || expired)) show(false);
-                    else if (drawer && changed) filter();
+                    else if (dashboard && changed && !dashboardDetail) openDashboard(analyticsTab);
+                    else if (drawer && !inSettings && !dashboard && changed) filter();
                     handleUsageRequest();
                     if (webRefresh) {
                       webRefresh = false;
@@ -474,12 +485,22 @@ public class Home extends Activity {
       origin = Schedule.edge(direction, true);
       target = get(direction);
       boolean back = direction.equals("Back");
-      boolean settings = direction.equals("Settings"), toApps = direction.equals("ToApps");
-      if (back || settings || toApps || direction.equals("Drawer") || target.equals("Search")) {
+      boolean returning = direction.equals("ReturnSettings"),
+          overview = direction.equals("Dashboard");
+      boolean settings = direction.equals("Settings") || returning,
+          toApps = direction.equals("ToApps");
+      if (overview
+          || back
+          || settings
+          || toApps
+          || direction.equals("Drawer")
+          || target.equals("Search")) {
         origin =
-            (back || toApps)
+            (back || toApps || returning)
                 ? Schedule.Edge.LEFT
-                : (direction.equals("Drawer") || settings) ? Schedule.Edge.RIGHT : origin;
+                : (direction.equals("Drawer") || settings || overview)
+                    ? Schedule.Edge.RIGHT
+                    : origin;
         pull = new FrameLayout(this);
         pull.setBackgroundColor(bg);
         pull.setPadding(
@@ -489,7 +510,8 @@ public class Home extends Activity {
             root.getPaddingBottom());
         LinearLayout page = box(false);
         pull.addView(page, -1, -1);
-        if (settings) settingsPage(page);
+        if (overview) Dashboard.page(this, page, false);
+        else if (settings) settingsPage(page);
         else if (back) homePage(page, false);
         else {
           query = "";
@@ -563,8 +585,11 @@ public class Home extends Activity {
     body = page;
     flex(root, body);
     drawer = !direction.equals("Back");
-    inSettings = direction.equals("Settings");
-    if (inSettings) {
+    dashboardDetail = false;
+    dashboard = direction.equals("Dashboard");
+    if (dashboard) analyticsTab = false;
+    inSettings = direction.equals("Settings") || direction.equals("ReturnSettings");
+    if (inSettings || dashboard) {
       getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(), 0);
     } else if (drawer) {
       dial = null;
@@ -613,7 +638,10 @@ public class Home extends Activity {
           release
               ? Schedule.swipe(dx / density, dy / density, drawer, canUp, canDown)
               : Schedule.gesture(dx / density, dy / density, drawer, canUp, canDown, 12);
-      key = Schedule.settingsNavigation(key, inSettings);
+      key =
+          dashboard
+              ? (key.equals("Back") ? "ReturnSettings" : "")
+              : Schedule.settingsNavigation(key, inSettings);
       if (key.equals("Drawer") && valid("SwipeLeft")) key = "SwipeLeft";
       if (!key.isEmpty() && !key.equals("Drawer") && !key.equals("Back") && get(key).equals("None"))
         key = "";
@@ -634,7 +662,9 @@ public class Home extends Activity {
               finishPage();
               return true;
             }
-            if (key.equals("Settings") || key.equals("ToApps")) show(true, key);
+            if (key.equals("Dashboard")) openDashboard(false);
+            else if (key.equals("Settings") || key.equals("ReturnSettings") || key.equals("ToApps"))
+              show(true, key);
             else if (key.equals("Drawer") || key.equals("Back")) show(!drawer, key);
             else if (valid(key)) shortcut(key);
             else pickGesture(key);
@@ -917,11 +947,15 @@ public class Home extends Activity {
       tracking = false;
       retract(false);
     }
-    boolean change = drawer != all || inSettings != from.equals("Settings");
-    inSettings = from.equals("Settings");
+    boolean nextSettings = from.equals("Settings") || from.equals("ReturnSettings");
+    boolean change =
+        drawer != all || inSettings != nextSettings || dashboard != from.equals("Dashboard");
+    dashboardDetail = false;
+    dashboard = from.equals("Dashboard");
+    inSettings = nextSettings;
     drawer = all;
     query = "";
-    if (!all || inSettings)
+    if (!all || inSettings || dashboard)
       getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(), 0);
     root.removeAllViews();
     paintTheme();
@@ -933,9 +967,15 @@ public class Home extends Activity {
       body.setTranslationX(
           vertical
               ? 0
-              : from.equals("Drawer") || from.equals("SwipeLeft") || inSettings
+              : from.equals("Drawer")
+                      || from.equals("SwipeLeft")
+                      || from.equals("Settings")
+                      || dashboard
                   ? distance
-                  : from.equals("Back") || from.equals("SwipeRight") || from.equals("ToApps")
+                  : from.equals("Back")
+                          || from.equals("SwipeRight")
+                          || from.equals("ToApps")
+                          || from.equals("ReturnSettings")
                       ? -distance
                       : dp(all ? 44 : -44));
       body.setTranslationY(vertical ? root.getHeight() * (from.equals("Up") ? .35f : -.35f) : 0);
@@ -947,6 +987,11 @@ public class Home extends Activity {
           .setDuration(285)
           .setInterpolator(new android.view.animation.PathInterpolator(.2f, .8f, .2f, 1))
           .start();
+    }
+    if (dashboard) {
+      dial = null;
+      Dashboard.page(this, body, analyticsTab);
+      return;
     }
     if (inSettings) {
       settingsPage(body);
@@ -1212,7 +1257,7 @@ public class Home extends Activity {
     search.requestFocus();
     search.postDelayed(
         () -> {
-          if (drawer && !inSettings && search.isAttachedToWindow())
+          if (drawer && !inSettings && !dashboard && search.isAttachedToWindow())
             getSystemService(InputMethodManager.class).showSoftInput(search, 1);
         },
         160);
@@ -2792,7 +2837,7 @@ public class Home extends Activity {
       toast("Unable to open " + label(k));
       return;
     }
-    Habits.foreground(this, pkg(k), System.currentTimeMillis());
+    Habits.launched(this, k);
     if (durationMs > 0 && allowed(k) && foregroundApp(k)) {
       Focus.data(this).edit().putLong("left" + pkg(k), durationMs).apply();
     } else if (durationMs > 0 && allowed(k)) {
@@ -3549,6 +3594,8 @@ public class Home extends Activity {
     LinearLayout nav = box(true);
     page.addView(nav);
     navButton(nav, "All apps", accent, () -> show(true, "ToApps"), true);
+    nav.addView(new Space(this), new LinearLayout.LayoutParams(0, 0, 1));
+    navButton(nav, "Habits & analytics", ink, () -> openDashboard(false), false);
     ScrollView sc = new ScrollView(this);
     flex(page, sc);
     LinearLayout b = box(false);

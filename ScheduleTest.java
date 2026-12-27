@@ -93,8 +93,8 @@ class ScheduleTest {
             .equals("Settings")
         || !Schedule.settingsNavigation(Schedule.swipe(90, 0, true, false, false), true)
             .equals("ToApps")
-        || !Schedule.settingsNavigation(Schedule.swipe(-90, 0, true, false, false), true).isEmpty())
-      throw new AssertionError("All apps and Settings navigation");
+        || !Schedule.settingsNavigation(Schedule.swipe(-90, 0, true, false, false), true)
+            .equals("Dashboard")) throw new AssertionError("All apps and Settings navigation");
     if (!Schedule.askDuration("", 30)
         || Schedule.askDuration("", 0)
         || Schedule.askDuration("0", 30)

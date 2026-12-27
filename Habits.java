@@ -180,7 +180,15 @@ public final class Habits extends BroadcastReceiver {
       }
   }
 
+  static void launched(Home h, String key) {
+    foreground(h, h.pkg(key), System.currentTimeMillis(), key);
+  }
+
   static void foreground(Context c, String pkg, long at) {
+    foreground(c, pkg, at, null);
+  }
+
+  static void foreground(Context c, String pkg, long at, String key) {
     if (pkg == null
         || pkg.isEmpty()
         || pkg.equals("android")
@@ -191,7 +199,10 @@ public final class Habits extends BroadcastReceiver {
     boolean selected = false;
     for (Item a : list(c)) {
       if (at < p.getLong("start" + a.id, 0)) continue;
-      boolean same = a.key.startsWith(pkg + "/");
+      boolean link = a.key.startsWith("site.") || a.key.contains("/@");
+      // Browser usage events cannot identify an individual tab or pinned shortcut.
+      if (link && key == null && !pkg.equals(c.getPackageName())) continue;
+      boolean same = key != null ? a.key.equals(key) : a.key.startsWith(pkg + "/");
       if (same && !selected && !a.due.isAfter(LocalDateTime.now())) {
         selected = true;
         if (a.state.equals("using")) continue;
@@ -221,13 +232,22 @@ public final class Habits extends BroadcastReceiver {
   }
 
   static void pick(Home h, Consumer<String> select) {
+    pick(h, true, select);
+  }
+
+  static void pick(Home h, boolean links, Consumer<String> select) {
     List<String> keys = new ArrayList<>(), names = new ArrayList<>();
     for (String k : h.apps.keySet())
-      if (h.visible(k) && !h.site(k) && !h.websites.containsKey(k) && !h.safe.contains(h.pkg(k)))
-        keys.add(k);
+      if (h.visible(k)
+          && (links || (!h.site(k) && !h.websites.containsKey(k)))
+          && (links && h.web(k) || !h.safe.contains(h.pkg(k)))) keys.add(k);
     keys.sort(Comparator.comparing(h::drawerName, String.CASE_INSENSITIVE_ORDER));
-    for (String k : keys) names.add(h.drawerName(k));
-    h.choose("Choose an app", names, i -> select.accept(keys.get(i)));
+    for (String k : keys)
+      names.add(h.web(k) ? h.label(k) + "  ·  " + h.sourceHint(k) : h.drawerName(k));
+    h.choose(
+        links ? "App, web app or shortcut" : "Choose an app",
+        names,
+        i -> select.accept(keys.get(i)));
   }
 
   static String date(LocalDate d) {
@@ -241,42 +261,7 @@ public final class Habits extends BroadcastReceiver {
   }
 
   static void show(Home h) {
-    LinearLayout b = h.panel("Habits");
-    LocalDate today = LocalDate.now();
-    int done = prefs(h).getInt("done" + today, 0), total = done;
-    List<Item> all = list(h);
-    for (Item a : all) if (!a.due.toLocalDate().isAfter(today)) total++;
-    h.txt(b, date(today) + "     " + done + " of " + total + " done", 16, h.accent);
-    Analytics.bar(h, b, done, total);
-    if (all.isEmpty())
-      h.txt(
-          b,
-          "Choose an app and the days you want to use it. Check in when you leave.",
-          16,
-          h.muted);
-    for (Item a : all) {
-      boolean due = !a.due.isAfter(LocalDateTime.now());
-      boolean finished = today.toString().equals(prefs(h).getString("last" + a.id, ""));
-      h.button(
-              b,
-              (due ? "●   " : finished ? "✓   " : "○   ") + a.name + "\n      " + when(h, a),
-              17,
-              due ? h.accent : h.ink,
-              () -> detail(h, a))
-          .setPadding(0, h.dp(14), 0, h.dp(14));
-    }
-    h.primary(h.tile(b, "＋  Add habit", () -> pick(h, k -> edit(h, new Item(k, h.label(k))))));
-    if (!h.getSystemService(NotificationManager.class).areNotificationsEnabled())
-      h.tile(
-          b,
-          "Allow notifications",
-          () ->
-              h.requestPermissions(
-                  new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 307));
-    h.tile(b, "Habit banners  ·  " + h.state(HabitBanner.OPTION), () -> HabitBanner.settings(h));
-    h.button(b, "Notifications & precise reminders", 15, h.muted, h::timerSettings);
-    h.button(b, "Analytics", 16, h.accent, () -> Analytics.show(h));
-    h.present(b);
+    h.openDashboard(false);
   }
 
   static void clock(Home h, LocalTime t, Consumer<LocalTime> ok) {
@@ -291,8 +276,11 @@ public final class Habits extends BroadcastReceiver {
 
   static void edit(Home h, Item a) {
     LinearLayout b = h.panel(a.id == 0 ? "New habit" : "Edit habit");
+    LinearLayout identity = h.box(true);
+    b.addView(identity);
+    Dashboard.icon(h, identity, a.key);
     h.tile(
-        b,
+        identity,
         a.name,
         () ->
             h.ask(
@@ -313,6 +301,12 @@ public final class Habits extends BroadcastReceiver {
                   a.key = k;
                   edit(h, a);
                 }));
+    if (h.site(a.key) || h.websites.containsKey(a.key))
+      h.txt(
+          b,
+          "Open this shortcut from Quiet Home. Returning Home will prompt your check-in.",
+          14,
+          h.muted);
     h.tile(
             b,
             h.pretty(a.time),
@@ -367,7 +361,6 @@ public final class Habits extends BroadcastReceiver {
                 return;
               }
               a.save(h, a.next(LocalDateTime.now()));
-              h.show(false);
               show(h);
             }));
     if (a.id != 0)
@@ -382,10 +375,9 @@ public final class Habits extends BroadcastReceiver {
                   "Delete",
                   () -> {
                     a.delete(h);
-                    h.show(false);
                     show(h);
                   }));
-    h.present(b);
+    Dashboard.edit(h, b);
   }
 
   static void detail(Home h, Item a) {
@@ -446,7 +438,8 @@ public final class Habits extends BroadcastReceiver {
               () -> {
                 a.complete(h);
                 h.close();
-                h.show(false);
+                if (h.dashboard) show(h);
+                else h.show(false);
                 h.toast("Done for today");
               });
       if (check) h.primary(done);
@@ -505,7 +498,8 @@ public final class Habits extends BroadcastReceiver {
               }
               a.save(h, t);
               h.close();
-              h.show(false);
+              if (h.dashboard) show(h);
+              else h.show(false);
               h.toast(when(h, a));
             }));
     h.present(b);

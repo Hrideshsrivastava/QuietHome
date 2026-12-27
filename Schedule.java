@@ -88,7 +88,7 @@ final class Schedule {
 
   static String settingsNavigation(String key, boolean settings) {
     if (!settings) return key;
-    return key.equals("Back") ? "ToApps" : "";
+    return key.equals("Back") ? "ToApps" : key.equals("Settings") ? "Dashboard" : "";
   }
 
   static String swipe(float dx, float dy, boolean drawer, boolean up, boolean down) {
